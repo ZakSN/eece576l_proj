@@ -1,0 +1,3 @@
+[submodule "fpga24_routing_contest"]
+	path = fpga24_routing_contest
+	url = https://github.com/Xilinx/fpga24_routing_contest.git
