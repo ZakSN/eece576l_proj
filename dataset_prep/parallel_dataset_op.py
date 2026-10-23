@@ -2,6 +2,7 @@ import argparse
 import os
 import re
 import subprocess
+import concurrent.futures
 
 class jobs:
     @staticmethod
@@ -49,12 +50,24 @@ def path_to_name(path):
     if 'partial' in bn:
         partial = '_unlabelled'
     return {
-            'name': name+'_'+vector+'_'+version+partial,
+            'name': name+partial+'_'+vector+'_'+version,
             'vec': int(vector),
             'ver': int(version),
             'bname': name,
             'path':path
         }
+
+def run_jobs(j, classpath, dataset):
+    completed = []
+    with concurrent.futures.ProcessPoolExecutor(max_workers=j) as executor:
+        future_to_datapoint = {executor.submit(jobs.dcp_to_fpgaif, classpath, datapoint):
+                    datapoint for datapoint in dataset}
+        for future in concurrent.futures.as_completed(future_to_datapoint):
+            datapoint = future_to_datapoint[future]
+            completed.append(datapoint)
+            print(str(len(completed))+"/"+str(len(dataset))+
+                  " ("+str(int(len(completed)/len(dataset)*100))+"%)",
+                  end='\r', flush=True)
 
 def main():
     parser = argparse.ArgumentParser(
@@ -79,10 +92,11 @@ def main():
         paths = [os.path.abspath(p) for p in paths]
         classpath = ':'.join(paths)
 
-    print(classpath)
-    print(dataset[0])
-    jobs.dcp_to_fpgaif(classpath, dataset[0])
+    #print(classpath)
+    #print(dataset[0])
+    #jobs.dcp_to_fpgaif(classpath, dataset[0])
 
+    run_jobs(args.j, classpath, dataset)
 
 if __name__ == "__main__":
     main()
