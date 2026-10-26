@@ -127,6 +127,68 @@ class CollectWAErrors(Job):
             except TypeError:
                 pass
 
+class WriteWaGraph(Job):
+    def operation(self, physical_netlist):
+        '''
+        write the timing graph out of the wa
+        '''
+        physical_netlist = os.path.abspath(physical_netlist)
+        if self.capture_output:
+            with io.StringIO() as output:
+                with contextlib.redirect_stdout(output):
+                    analyzer = wa.WirelengthAnalyzer(physical_netlist, 1)
+        else:
+            analyzer = wa.WirelengthAnalyzer(physical_netlist, 1)
+
+        def convert_graph_attributes(inG):
+            G = nx.DiGraph()
+
+            G.add_nodes_from(
+                (
+                    n,
+                    {
+                        k: v
+                        for k, v in {
+                            "net_index": data.get("net_index"),
+                            "segment": (
+                                str(analyzer.format_segment(data.get("segment")))
+                                if data.get("segment") is not None
+                                else None
+                            ),
+                        }.items()
+                        if v is not None
+                    },
+                )
+                for n, data in inG.nodes(data=True)
+            )
+
+            G.add_edges_from(
+                (
+                    u,
+                    v,
+                    {
+                        k: value
+                        for k, value in {
+                            "wirelength": data.get("wirelength", 0),
+                        }.items()
+                        if value is not None
+                    },
+                )
+                for u, v, data in inG.edges(data=True)
+            )
+            return G
+
+        graph_path = physical_netlist.split('.')[0] + '.graphml'
+        G = convert_graph_attributes(analyzer.G)
+        nx.write_multiline_adjlist(G, graph_path)
+
+        return graph_path
+
+    def report_results(self, results):
+        print("Timing graphs written:")
+        for r in results:
+            print(r)
+
 def run_jobs(j, job, dataset):
     completed = []
     with concurrent.futures.ProcessPoolExecutor(max_workers=j) as executor:
