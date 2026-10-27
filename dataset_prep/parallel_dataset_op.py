@@ -7,6 +7,9 @@ import concurrent.futures
 import contextlib
 import io
 import networkx as nx
+from scipy.sparse import csr_array
+from scipy.sparse import save_npz, load_npz
+import numpy as np
 
 # adjust python path to import dependencies from the routing contest
 current_file_path = os.path.abspath(__file__)
@@ -126,6 +129,75 @@ class CollectWAErrors(Job):
                 print('\t'+r[1])
             except TypeError:
                 pass
+
+class WriteWaGraph(Job):
+    def operation(self, physical_netlist):
+        '''
+        write the timing graph out of the wa
+        '''
+        physical_netlist = os.path.abspath(physical_netlist)
+        if self.capture_output:
+            with io.StringIO() as output:
+                with contextlib.redirect_stdout(output):
+                    analyzer = wa.WirelengthAnalyzer(physical_netlist, 1)
+                    analyzer.find_critical_wirelength()
+        else:
+            analyzer = wa.WirelengthAnalyzer(physical_netlist, 1)
+            analyzer.find_critical_wirelength()
+
+        print(len(analyzer.G.nodes))
+        print(len(analyzer.G.edges))
+
+        # manually build a sparse adjacency matrix
+        # unfortunately can't use builtin networkx functions, since they don't
+        # like the custom classes used in wa.py
+        wl = []
+        src = []
+        snk = []
+        nodelist = sorted(analyzer.G.nodes)
+        node_to_idx = {n: i for i, n in enumerate(nodelist)}
+        for n in nodelist:
+            for m in analyzer.G.neighbors(n):
+                wl.append(analyzer.G[n][m]['wirelength'])
+                src.append(node_to_idx[n])
+                snk.append(node_to_idx[m])
+
+        N = len(nodelist)
+        adj_mat = csr_array((wl, (src, snk)), shape=(N,N))
+
+        # extract node features (where available):
+        node_features = np.empty((len(nodelist), 2), dtype='int16')
+        for n in nodelist:
+            sl = analyzer.phys.strList
+            seg = analyzer.G.nodes[n]['segment']
+            w = seg.which()
+            s = ''
+            if w == 'belPin':
+                s = sl[seg.belPin.site]
+            elif w == 'sitePin':
+                s = sl[seg.sitePin.site]
+            elif w == 'pip':
+                s = sl[seg.pip.tile]
+            elif w == 'sitePIP':
+                s = sl[seg.sitePIP.site]
+            matches = re.findall(r'\d+', s)
+            numbers = list(map(int, matches))
+            node_features[n][0] = numbers[0]
+            node_features[n][1] = numbers[1]
+
+        graph_path = physical_netlist.split('.')[0] + '.npz'
+        np.savez_compressed(graph_path,
+            adj_data=adj_mat.data,
+            adj_indices=adj_mat.indices,
+            adj_indptr=adj_mat.indptr,
+            adj_shape=np.array(adj_mat.shape),
+            node_features=node_features)
+        return graph_path
+
+    def report_results(self, results):
+        print("Timing graphs written:")
+        for r in results:
+            print(r)
 
 def run_jobs(j, job, dataset):
     completed = []
