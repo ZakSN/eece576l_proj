@@ -6,6 +6,7 @@ import subprocess
 import concurrent.futures
 import contextlib
 import io
+import gzip
 import networkx as nx
 from scipy.sparse import csr_array
 from scipy.sparse import save_npz, load_npz
@@ -36,10 +37,19 @@ xcvupDeviceData.__init__ = new_xcvup_init
 import wa
 sys.path.remove(wadir)
 
+# adjust python path to import routing contest dependencies
+fpgaifdir = os.path.join(parent_directory,'fpga_routing_contest',
+                          'fpga-interchange-schema','interchange')
+sys.path.insert(0,fpgaifdir)
+import PhysicalNetlist_capnp
+import LogicalNetlist_capnp
+sys.path.remove(fpgaifdir)
+
 class Job:
     def __init__(self, classpath, capture_output):
         self.classpath = classpath
         self.capture_output = capture_output
+        self.names = ['zipcpu', 'vortex', 'jt12', 'cva5', 'regex_coprocessor']
 
     def operation(self):
         raise NotImplementedError
@@ -60,14 +70,13 @@ class DCPToFPGAIF(Job):
             The source dataset has substantial directory hierarchy we need to flatten
             '''
             path = os.path.abspath(path)
-            names = ['zipcpu', 'vortex', 'jt12', 'cva5', 'regex_coprocessor']
             dn = os.path.dirname(path)
             bn = os.path.basename(path)
             vector = re.search(r'_\d{1,3}_0', dn).group()
             vector = vector.split('_')[1]
             version = re.search(r'\d{1,3}', bn).group()
             name = None
-            for n in names:
+            for n in self.names:
                 if n in path:
                     name = n
             partial = ''
@@ -130,7 +139,7 @@ class CollectWAErrors(Job):
             except TypeError:
                 pass
 
-class WriteWaGraph(Job):
+class WriteWAGraph(Job):
     def operation(self, physical_netlist):
         '''
         write the timing graph out of the wa
@@ -145,8 +154,9 @@ class WriteWaGraph(Job):
             analyzer = wa.WirelengthAnalyzer(physical_netlist, 1)
             analyzer.find_critical_wirelength()
 
-        print(len(analyzer.G.nodes))
-        print(len(analyzer.G.edges))
+        if not self.capture_output:
+            print('labelled nodes:',len(analyzer.G.nodes))
+            print('labelled edges:',len(analyzer.G.edges))
 
         # manually build a sparse adjacency matrix
         # unfortunately can't use builtin networkx functions, since they don't
@@ -186,13 +196,158 @@ class WriteWaGraph(Job):
             node_features[n][1] = numbers[1]
 
         graph_path = physical_netlist.split('.')[0] + '.npz'
+
+        # discover unlabelled edges:
+        u_edges = self.discover_unlabelled_edges(physical_netlist,
+                                                 analyzer.phys, analyzer.G)
+        if not self.capture_output:
+            print("Unlabelled T-graph edges:", len(u_edges))
+
         np.savez_compressed(graph_path,
             adj_data=adj_mat.data,
             adj_indices=adj_mat.indices,
             adj_indptr=adj_mat.indptr,
             adj_shape=np.array(adj_mat.shape),
-            node_features=node_features)
+            node_features=node_features,
+            u_edges=u_edges)
+
         return graph_path
+
+    def read_capnp(self, netlist_path):
+        with open(netlist_path, 'rb') as f:
+            magic = f.read(2)
+            f.seek(0)
+            if magic == b'\x1f\x8b':
+                f = gzip.GzipFile(fileobj=f)
+            with PhysicalNetlist_capnp.PhysNetlist.from_bytes(f.read(), traversal_limit_in_words=sys.maxsize, nesting_limit=2**20) as netlist:
+                nl = netlist
+        return nl
+
+    def is_routed(self, route_branch):
+        """
+        Args:
+            route_branch: the source FPGA Interchange Formate RouteBranch
+
+        Raises:
+            ValueError: if a leaf segment that is not a sitePin or belPin is
+            discovered
+        """
+        stack = [b for b in route_branch.branches]
+        while len(stack) != 0:
+            branch = stack.pop()
+            route_branch = branch
+            seg = route_branch.routeSegment
+            if len(route_branch.branches) == 0:
+                if seg.which() == 'sitePin':
+                    pass
+                elif seg.which() != 'belPin':
+                    return False
+                else:
+                    return True
+            else:
+                for b in route_branch.branches:
+                    stack.append(b)
+
+    def find_unrouted_nets(self, phys):
+        """
+        Raises:
+            AssertionError: if an unknown net type is found
+            AssertionError: if a net with a non belPin source is found
+        """
+        sl = phys.strList
+        nets_with_stubs = 0
+        stub_count = 0
+        nets_with_multiple_sources = 0
+        multisource_count = 0
+        unrouted_physnets = []
+        global_drivers = xcvupDeviceData().global_net_drivers
+        for n in phys.physNets:
+            this_net = sl[n.name]
+            if n.type != "signal":
+                assert n.type in ('gnd', 'vcc')
+                continue
+            if this_net == 'GLOBAL_USEDNET':
+                continue
+            if len(n.stubs) != 0:
+                if len(n.sources) == 0:
+                    # Nets with stubs but no sources are assumed to be hierarchical ports
+                    continue
+                nets_with_stubs += 1
+                stub_count += len(n.stubs)
+            if len(n.sources) > 1:
+                nets_with_multiple_sources += 1
+                multisource_count += len(n.sources)
+            for branch in n.sources:
+                w = branch.routeSegment.which()
+                assert w == 'belPin', "Found root edge of type "+w+" on net "+this_net
+                # Omit source (BELPins) that don't have any fanout
+                if len(branch.branches) == 0:
+                    continue
+                if sl[branch.routeSegment.belPin.bel] in global_drivers:
+                    pass
+                else:
+                    if not self.is_routed(branch):
+                        unrouted_physnets.append(n)
+        if nets_with_stubs != 0:
+            pass
+            #print("stubs:",nets_with_stubs) # probably io in ooc
+            #warnings.warn("Found "+str(stub_count)+" stubs across "+str(nets_with_stubs)+" nets")
+        if nets_with_multiple_sources != 0:
+            pass
+            #print("multisrc:",nets_with_multiple_sources)
+            #warnings.warn("Found "+str(multisource_count)+" sources across "+str(nets_with_multiple_sources)+" nets")
+        return unrouted_physnets
+
+    def discover_unlabelled_edges(self, physical_netlist_path, phys, G):
+        unlabelled = os.path.basename(physical_netlist_path)
+        for n in self.names:
+            if n in unlabelled:
+                unlabelled = unlabelled.replace(n, n+'_unlabelled')
+                if not self.capture_output:
+                    print("Looking for unrouted nets in:",unlabelled)
+                break
+        unlabelled = os.path.join(os.path.dirname(physical_netlist_path), unlabelled)
+        unlabelled_phys = self.read_capnp(unlabelled)
+
+        unrouted_physnets = self.find_unrouted_nets(unlabelled_phys)
+
+        if not self.capture_output:
+            print("labelled nets:", len(phys.physNets))
+            print("unrouted nets:", len(unrouted_physnets))
+
+        unlabelled_sl = unlabelled_phys.strList
+        labelled_sl = phys.strList
+
+        unlabelled_srcs = []
+        for u in unrouted_physnets:
+            for src in u.sources:
+                s = unlabelled_sl[src.routeSegment.belPin.site]
+                b = unlabelled_sl[src.routeSegment.belPin.bel]
+                p = unlabelled_sl[src.routeSegment.belPin.pin]
+                usrc = (s,b,p)
+                if not self.capture_output:
+                    print("Unrouted src:", ' '.join((s,b,p)))
+                unlabelled_srcs.append(usrc)
+
+        # have names of unlabelled sources
+        # must iterate through timing graph checking each node to see if its name
+        # matches an unlabelled source
+        u_nodes = []
+        for usrc in unlabelled_srcs:
+            for n_idx in G.nodes:
+                segment = G.nodes[n_idx]['segment']
+                w = segment.which()
+                if w != 'belPin':
+                    continue
+                if (labelled_sl[segment.belPin.site] == usrc[0] and
+                    labelled_sl[segment.belPin.bel] == usrc[1] and
+                    labelled_sl[segment.belPin.pin] == usrc[2]):
+                    u_nodes.append(n_idx)
+                else:
+                    continue
+
+        u_edges = np.array([edge for n in u_nodes for edge in G.edges(n)])
+        return u_edges
 
     def report_results(self, results):
         print("Timing graphs written:")
@@ -220,7 +375,7 @@ def main():
     parser.add_argument('datapaths', type=str, nargs='+', help='Paths to operate over')
     parser.add_argument('-j', default=20, type=int, help='Parallelization factor')
     parser.add_argument('--verbose', action='store_false', default=True, help='Print subprocess output')
-    jobs = [DCPToFPGAIF.__name__, CollectWAErrors.__name__, WriteWaGraph.__name__]
+    jobs = [DCPToFPGAIF.__name__, CollectWAErrors.__name__, WriteWAGraph.__name__]
     parser.add_argument('--job_type', default=jobs[0], choices=jobs)
     args = parser.parse_args()
 
