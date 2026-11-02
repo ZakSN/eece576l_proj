@@ -30,6 +30,13 @@ original_xcvup_init = xcvupDeviceData.__init__
 def new_xcvup_init(self, *args, **kwargs):
     original_xcvup_init(self, *args, **kwargs)
     self.tile_types.add('RCLK_INT_L')
+    self.tile_types.add('RCLK_CLEM_L')
+    self.tile_types.add('RCLK_BRAM_INTF_L')
+    self.tile_types.add('RCLK_DSP_INTF_L')
+    self.tile_types.add('RCLK_BRAM_INTF_TD_L')
+    self.tile_types.add('RCLK_RCLK_URAM_INTF_L_FT')
+
+    self.cells['RAMS64E1'] = self.ram_64e
 
 xcvupDeviceData.__init__ = new_xcvup_init
 
@@ -145,14 +152,28 @@ class WriteWAGraph(Job):
         write the timing graph out of the wa
         '''
         physical_netlist = os.path.abspath(physical_netlist)
+
+        def run_wa():
+            analyzer = wa.WirelengthAnalyzer(physical_netlist, 1)
+            #analyzer.find_critical_wirelength()
+            analyzer.join_nets()
+            cycles = list(nx.simple_cycles(analyzer.G))
+            if len(cycles) != 0:
+                print("WARNING: breaking",len(cycles),"cycle(s) in",physical_netlist)
+                for cycle in cycles:
+                    try:
+                        analyzer.G.remove_edge(cycle[0], cycle[1])
+                    except nx.exception.NetworkXError:
+                        pass
+                assert nx.is_directed_acyclic_graph(analyzer.G)
+            return analyzer
+
         if self.capture_output:
             with io.StringIO() as output:
                 with contextlib.redirect_stdout(output):
-                    analyzer = wa.WirelengthAnalyzer(physical_netlist, 1)
-                    analyzer.find_critical_wirelength()
+                    analyzer = run_wa()
         else:
-            analyzer = wa.WirelengthAnalyzer(physical_netlist, 1)
-            analyzer.find_critical_wirelength()
+            analyzer = run_wa()
 
         if not self.capture_output:
             print('labelled nodes:',len(analyzer.G.nodes))
@@ -307,7 +328,10 @@ class WriteWAGraph(Job):
                     print("Looking for unrouted nets in:",unlabelled)
                 break
         unlabelled = os.path.join(os.path.dirname(physical_netlist_path), unlabelled)
-        unlabelled_phys = self.read_capnp(unlabelled)
+        try:
+            unlabelled_phys = self.read_capnp(unlabelled)
+        except FileNotFoundError:
+            return np.empty((1,2))
 
         unrouted_physnets = self.find_unrouted_nets(unlabelled_phys)
 
@@ -360,8 +384,12 @@ def run_jobs(j, job, dataset):
         future_to_datapoint = {executor.submit(job, datapoint):
                     datapoint for datapoint in dataset}
         for future in concurrent.futures.as_completed(future_to_datapoint):
-            datapoint = future_to_datapoint[future]
-            completed.append(future.result())
+            try:
+                datapoint = future_to_datapoint[future]
+                completed.append(future.result())
+            except Exception as e:
+                print(f"Job failed for datapoint {datapoint}")
+                raise e
             print(str(len(completed))+"/"+str(len(dataset))+
                   " ("+str(int(len(completed)/len(dataset)*100))+"%)",
                   end='\r', flush=True)
@@ -395,8 +423,15 @@ def main():
     job_type = getattr(sys.modules[__name__], args.job_type)
     job = job_type(classpath, args.verbose)
 
-    completions = run_jobs(args.j, job.operation, args.datapaths)
-    job.report_results(completions)
+    if args.j > 1:
+        completions = run_jobs(args.j, job.operation, args.datapaths)
+        job.report_results(completions)
+    else:
+        # single thread mode for debug
+        completions = []
+        for d in args.datapaths:
+            completions.append(job.operation(d))
+        job.report_results(completions)
 
 if __name__ == "__main__":
     main()
