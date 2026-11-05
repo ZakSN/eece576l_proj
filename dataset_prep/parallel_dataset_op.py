@@ -219,7 +219,7 @@ class WriteWAGraph(Job):
         graph_path = physical_netlist.split('.')[0] + '.npz'
 
         # discover unlabelled edges:
-        u_edges = self.discover_unlabelled_edges(physical_netlist,
+        u_edges, u_nodes = self.discover_unlabelled_edges(physical_netlist,
                                                  analyzer.phys, analyzer.G)
         if not self.capture_output:
             print("Unlabelled T-graph edges:", len(u_edges))
@@ -230,7 +230,8 @@ class WriteWAGraph(Job):
             adj_indptr=adj_mat.indptr,
             adj_shape=np.array(adj_mat.shape),
             node_features=node_features,
-            u_edges=u_edges)
+            u_edges=u_edges,
+            u_nodes=u_nodes)
 
         return graph_path
 
@@ -331,7 +332,7 @@ class WriteWAGraph(Job):
         try:
             unlabelled_phys = self.read_capnp(unlabelled)
         except FileNotFoundError:
-            return np.empty((1,2))
+            return np.empty((1,2)), np.empty((1))
 
         unrouted_physnets = self.find_unrouted_nets(unlabelled_phys)
 
@@ -371,7 +372,8 @@ class WriteWAGraph(Job):
                     continue
 
         u_edges = np.array([edge for n in u_nodes for edge in G.edges(n)])
-        return u_edges
+        u_nodes = np.array(u_nodes)
+        return u_edges, u_nodes
 
     def report_results(self, results):
         print("Timing graphs written:")

@@ -12,10 +12,10 @@ def compute_stats(graph):
         )
         node_features = f["node_features"]
         u_edges = f["u_edges"]
+        u_nodes = f["u_nodes"]
 
     nodes = adj.shape[0]
     edges = adj.nnz
-    u_count = u_edges.shape[0]
 
     wl = adj.data
     min_wl = np.min(wl)
@@ -27,7 +27,8 @@ def compute_stats(graph):
 
     return (nodes,
             edges,
-            u_count,
+            u_edges.shape[0],
+            u_nodes.shape[0],
             int(min_wl),
             int(max_wl),
             float(med_wl),
@@ -109,7 +110,7 @@ def main():
     #for k, v in dataset_stats.items():
     #    print(k, v)
     s = compute_mean_stats(dataset_stats)
-    s = [("Name", "count", "nodes", "edges", "missing", "min wl", "max wl", "med wl", "nz wl", "fanout")] + s
+    s = [("Name", "count", "nodes", "edges", "u edges", "u nodes", "min wl", "max wl", "med wl", "nz wl", "fanout")] + s
     print_formatted_tuples(s)
 
 if __name__ == '__main__':
