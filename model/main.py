@@ -11,6 +11,8 @@ import torch.nn as nn
 from torch_geometric.loader import DataLoader
 from torchmetrics.regression import MeanSquaredError, MeanAbsoluteError, R2Score
 
+from annealer import simulated_annealing
+
 def train_PlacerGNN(batch_list, test, max_epoch, lr, hidden_dim, num_layers, verbose=False):
     print("Config:",max_epoch,lr,hidden_dim,num_layers)
     
@@ -66,7 +68,7 @@ def train_PlacerGNN(batch_list, test, max_epoch, lr, hidden_dim, num_layers, ver
             num_params)
 
 
-def train_RouterGNN(data, max_epoch, lr, hidden_dim, num_layers, verbose=False):
+def train_RouterGNN(data, max_epoch, lr, hidden_dim, num_layers, verbose=False, annealed=None):
     print("Config:",max_epoch,lr,hidden_dim,num_layers)
     model = RouterGNN(input_dim=2, hidden_dim=hidden_dim, num_layers=num_layers)
     optimizer = optim.Adam(model.parameters(), lr=lr)
@@ -113,6 +115,39 @@ def train_RouterGNN(data, max_epoch, lr, hidden_dim, num_layers, verbose=False):
 
     if verbose:
         print("Parameters:",num_params)
+    
+    if verbose:
+        print("Running Manhattan Prediction")
+        manhattan2 = two_pin_manhattan_wl_pred(data.edge_index, data.x)
+        manhattan2_pred = manhattan2[test_edge_mask].squeeze()
+
+        mse = MeanSquaredError()(manhattan2_pred, test_target)
+        rmse = torch.sqrt(MeanSquaredError()(manhattan2_pred, test_target))
+        mae = MeanAbsoluteError()(manhattan2_pred, test_target)
+        r2 = R2Score()(manhattan2_pred, test_target)
+
+        print(f"MSE: {mse:.4f}")
+        print(f"RMSE: {rmse:.4f}")
+        print(f"MAE: {mae:.4f}")
+        print(f"R²: {r2:.4f}")
+
+    if verbose:
+        print("test on annealed graph")
+        pred = model(x=annealed.x, edge_index=annealed.edge_index, edge=annealed.edge_index)
+        test_edge_mask = ~data.train_edge_mask
+        test_pred = pred[test_edge_mask].squeeze()
+        test_target = data.y[test_edge_mask].squeeze()
+
+        mse = MeanSquaredError()(test_pred, test_target)
+        rmse = torch.sqrt(MeanSquaredError()(test_pred, test_target))
+        mae = MeanAbsoluteError()(test_pred, test_target)
+        r2 = R2Score()(test_pred, test_target)
+
+        print(f"MSE: {mse:.4f}")
+        print(f"RMSE: {rmse:.4f}")
+        print(f"MAE: {mae:.4f}")
+        print(f"R²: {r2:.4f}")
+
 
     return (float(mse.detach().item()),
             float(rmse.detach().item()),
@@ -120,6 +155,25 @@ def train_RouterGNN(data, max_epoch, lr, hidden_dim, num_layers, verbose=False):
             float(r2.detach().item()),
             float(loss.detach().item()),
             num_params)
+
+def two_pin_manhattan_wl_pred(edge_index, x):
+    src = edge_index[0]
+    trg = edge_index[1]
+
+    src_pos = x[src][:]
+    trg_pos = x[trg][:]
+
+    delta = torch.abs(src_pos - trg_pos)
+    manhattan = delta.sum(1)
+
+    '''
+    print("edges:\n",edge_index[0:5])
+    print("src_pos:\n",src_pos[0:5])
+    print("trg_pos:\n",trg_pos[0:5])
+    print("manhattan:\n",manhattan[0:5])
+    '''
+
+    return manhattan
 
 def routerGNN_grid_search(data):
     max_epoch = 300
@@ -180,19 +234,30 @@ def main():
     args = parser.parse_args()
 
     example = TGraph(args.graph_files[0])
-    '''
-    data = example.build_train_test_set_rgnn()
 
+    '''
     # most performant: 128 1
     # best accuracy/param: 8 1
     #routerGNN_grid_search(data)
 
     # ok tradeoff point:
-    train_RouterGNN(data, 1000, 0.001, 32, 2, verbose=True)
     '''
 
     batch_list, test = example.build_pgnn_train_batch(batch_size=50, u_node_size=10)
+    '''
     train_PlacerGNN(batch_list, test, 1000, 0.01, hidden_dim=8, num_layers=2, verbose=True)
+    '''
+    
+    max_x = 250
+    max_y = 250
+    result = simulated_annealing(test.x,
+        test.edge_index, max_x, max_y, max_iterations=1000, verbose=True)
+
+    data = example.build_train_test_set_rgnn()
+    annealed = data.clone()
+    annealed.x = result
+
+    train_RouterGNN(data, 500, 0.001, 32, 2, verbose=True, annealed=annealed)
 
 if __name__ == '__main__':
     main()

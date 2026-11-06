@@ -117,7 +117,8 @@ class TGraph:
             batch_list.append(d)
 
         x_test = self.x.clone()
-        x_test[self.u_nodes] = torch.ones(1, 2, dtype=self.x.dtype, device=self.x.device)
+        x_test[self.u_nodes] = torch.full((1, 2), fill_value=-1, dtype=self.x.dtype, device=self.x.device)
+        #x_test[self.u_nodes] = torch.ones(1, 2, dtype=self.x.dtype, device=self.x.device) * -1
         test = torch_geometric.data.Data(
             x=x_test,
             edge_index=self.edge_index,
