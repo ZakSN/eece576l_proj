@@ -1,13 +1,70 @@
 import argparse
 import itertools
 
+from models import PlacerGNN
 from models import RouterGNN
 from tgraph import TGraph
 
 import torch
 import torch.optim as optim
 import torch.nn as nn
+from torch_geometric.loader import DataLoader
 from torchmetrics.regression import MeanSquaredError, MeanAbsoluteError, R2Score
+
+def train_PlacerGNN(batch_list, test, max_epoch, lr, hidden_dim, num_layers, verbose=False):
+    print("Config:",max_epoch,lr,hidden_dim,num_layers)
+    
+    loader = DataLoader(batch_list, batch_size=len(batch_list), shuffle=True)
+
+    model = PlacerGNN(coord_dim=2, hidden_dim=hidden_dim, num_layers=num_layers)
+    optimizer = optim.Adam(model.parameters(), lr=lr)
+    criterion = nn.MSELoss()
+    model.train()
+    for epoch in range(1, max_epoch):
+        optimizer.zero_grad()
+
+        for batch in loader:
+            out = model(batch.x, batch.edge_index)                                                                   
+            loss = criterion(out[batch.train_node_mask], batch.y[batch.train_node_mask])
+
+        loss.backward()
+        optimizer.step()
+
+        if epoch % 10 == 0:
+            print(f"Epoch {epoch:03d} | Loss: {loss.item():.4f}")
+
+    pred = model(x=test.x, edge_index=test.edge_index)
+    test_pred = pred[test.test_node_mask]
+    test_target = test.y[test.test_node_mask]
+
+    if verbose:
+        print("Some Predicted Nodes:\n",test_pred[0:5])
+        print("Real Nodes:          \n",test_target[0:5])
+        print("target dimensions:   \n",test_target.shape)
+
+    mse = MeanSquaredError()(test_pred, test_target)
+    rmse = torch.sqrt(MeanSquaredError()(test_pred, test_target))
+    mae = MeanAbsoluteError()(test_pred, test_target)
+    r2 = R2Score()(test_pred, test_target)
+
+    if verbose:
+        print(f"MSE: {mse:.4f}")
+        print(f"RMSE: {rmse:.4f}")
+        print(f"MAE: {mae:.4f}")
+        print(f"R²: {r2:.4f}")
+
+    num_params = sum(p.numel() for p in model.parameters())
+
+    if verbose:
+        print("Parameters:",num_params)
+
+    return (float(mse.detach().item()),
+            float(rmse.detach().item()),
+            float(mae.detach().item()),
+            float(r2.detach().item()),
+            float(loss.detach().item()),
+            num_params)
+
 
 def train_RouterGNN(data, max_epoch, lr, hidden_dim, num_layers, verbose=False):
     print("Config:",max_epoch,lr,hidden_dim,num_layers)
@@ -123,13 +180,19 @@ def main():
     args = parser.parse_args()
 
     example = TGraph(args.graph_files[0])
+    '''
+    data = example.build_train_test_set_rgnn()
 
     # most performant: 128 1
     # best accuracy/param: 8 1
-    #routerGNN_grid_search(example.data)
+    #routerGNN_grid_search(data)
 
     # ok tradeoff point:
-    train_RouterGNN(example.data, 1000, 0.001, 32, 2, verbose=True)
+    train_RouterGNN(data, 1000, 0.001, 32, 2, verbose=True)
+    '''
+
+    batch_list, test = example.build_pgnn_train_batch(batch_size=50, u_node_size=10)
+    train_PlacerGNN(batch_list, test, 1000, 0.01, hidden_dim=8, num_layers=2, verbose=True)
 
 if __name__ == '__main__':
     main()

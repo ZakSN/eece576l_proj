@@ -23,9 +23,12 @@ class PlacerGNN(nn.Module):
             self.layers.append(SimpleGNNLayer(hidden_dim, 0, coord_dim))
 
     def forward(self, x, edge_index):
-        for layer in self.layers:
+        for i, layer in enumerate(self.layers):
             x = layer(x, edge_index)
-            x = toch.relu(x) # ensure output is positive (valid co-ord)
+            if i < len(self.layers) - 1:  # apply ReLU to all but last layer
+                x = nn.functional.relu(x)
+            else:  # last layer: use Softplus for non-negative output
+                x = nn.functional.softplus(x)
         return x
 
 class RouterGNN(nn.Module):

@@ -6,8 +6,7 @@ import os
 class TGraph:
     def __init__(self, graph, train_test_split=0.8):
         self.load_graph(graph)
-        self.build_train_test_set(train_test_split)
-
+        self.train_test_split = train_test_split
 
     def load_graph(self, graph):
         graph = os.path.abspath(graph)
@@ -25,12 +24,16 @@ class TGraph:
             # unlabelled edges
             self.u_edges = f["u_edges"]
 
+            # unlabelled nodes
+            self.u_nodes = f["u_nodes"]
+
         # reformat from csr_array adj mat to edge list
         sources = np.repeat(np.arange(self.adj_shape[0]), np.diff(self.adj_iptr))
         self.edge_index = torch.tensor(np.stack((sources, self.adj_indx)), dtype=torch.long)
         self.edge_weights = torch.tensor(self.adj_data, dtype=torch.float)
 
-    def build_train_test_set(self, train_test_split):
+    def build_train_test_set_rgnn(self):
+        train_test_split = self.train_test_split
         # figure out the indices of the u_edges
         # Qwen Code...
         max_node = int(max(self.edge_index.max(), self.u_edges.max()))
@@ -65,9 +68,60 @@ class TGraph:
         #print(train_num, test_num, E)
         #print(train_edge_mask.sum().item(), (~train_edge_mask).sum().item())
 
-        self.data = torch_geometric.data.Data(
+        return torch_geometric.data.Data(
             x=self.x,
             edge_index=self.edge_index,
             train_edge_mask=train_edge_mask,
             y=self.edge_weights
         )
+
+    def build_pgnn_train_batch(self, batch_size, u_node_size):
+        '''
+        XXX big efficiency issue: each example in the batch has the same graph
+        is this shared memory?
+        '''
+        max_node = self.x.shape[0]
+
+        # Convert u_nodes to a set for fast lookup
+        u_set = set(self.u_nodes)
+
+        # Identify valid (non-u) nodes
+        valid_nodes = [i for i in range(max_node) if i not in u_set]
+        n_valid = len(valid_nodes)
+
+        if n_valid < batch_size * u_node_size:
+            raise ValueError(f"Not enough valid nodes: need {batch_size * u_node_size}, but only {n_valid} available.")
+
+        # Shuffle valid nodes once
+        rng = np.random.default_rng()
+        rng.shuffle(valid_nodes)
+
+        # Split into batch_size disjoint chunks of size u_node_size
+        selected = []
+        for i in range(batch_size):
+            start = i * u_node_size
+            end = start + u_node_size
+            batch_nodes = valid_nodes[start:end]
+            selected.append(torch.tensor(batch_nodes, dtype=torch.long))
+
+        batch_list = []
+        for i in range(batch_size):
+            x_i = self.x.clone()
+            x_i[selected[i]] = torch.ones(1, 2, dtype=self.x.dtype, device=self.x.device)
+            d = torch_geometric.data.Data(
+                x=x_i,
+                edge_index=self.edge_index,
+                train_node_mask=selected[i],
+                y=self.x
+            )
+            batch_list.append(d)
+
+        x_test = self.x.clone()
+        x_test[self.u_nodes] = torch.ones(1, 2, dtype=self.x.dtype, device=self.x.device)
+        test = torch_geometric.data.Data(
+            x=x_test,
+            edge_index=self.edge_index,
+            test_node_mask=self.u_nodes,
+            y=self.x
+        )
+        return batch_list, test
