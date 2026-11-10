@@ -61,7 +61,7 @@ def test_model(model, loader, name=""):
     for batch in loader:
         pred = model(x=batch.x, edge_index=batch.edge_index, edge=batch.edge.T)
 
-    print(name,"Test Accuracy:")
+    print(name,"Accuracy:")
     report_stats(pred.squeeze(), batch.y, verbose=True)
 
 def report_stats(pred, target, verbose=False):
@@ -81,41 +81,60 @@ def report_stats(pred, target, verbose=False):
             print(pred[0:5])
         print()
 
+def report_dataset_stats(name, dataset):
+    graphs = 0
+    edges  = 0
+    for d in dataset:
+        graphs += 1
+        edges += len(d.edge)
+    print(name,": graphs:",graphs," edges:",edges)
 
 def main():
     parser = argparse.ArgumentParser(description="Read entire dataset's worth of npz files, and report some statistics (does not build graph in memory)")
     parser.add_argument("graph_files", type=str, nargs='+', help="Path to the graph NPZ files")
     args = parser.parse_args()
 
-    hidden_dim = 8
+    hidden_dim = 64
     num_layers = 2
 
     def get_examples():
-        aug_list = []
-        base_list = []
+        train_list = []
+        validate_list = []
+        test_list = []
 
         for gf in args.graph_files:
             tgraph = TGraph(gf)
-            aug, base = build_routing_examples(tgraph, 30000, k_hop=num_layers)
-            #aug, base = build_routing_examples(tgraph, 400) # 46s
-            aug_list.append(aug)
-            base_list.append(base)
-        return aug_list, base_list
+            train, validate, test = build_routing_examples(tgraph, k_hop=num_layers, subsample_test=True)
+            if (train != None):
+                train_list.append(train)
+                validate_list.append(validate)
+                test_list.append(test)
+        return train_list, validate_list, test_list
 
-    aug_list, base_list = get_examples()
+    train_list, validate_list, test_list = get_examples()
 
-    train_set = DataLoader(aug_list, batch_size=len(aug_list))
-    test_set =  DataLoader(base_list, batch_size=len(base_list))
+    split = int(len(test_list)*0.8)
+    train_list = test_list[0:split]
+    validate_list = test_list[0:split]
+    test_list = test_list[split:-1]
+
+    report_dataset_stats("Train", train_list)
+    report_dataset_stats("Validate", validate_list)
+    report_dataset_stats("Test", test_list)
+
+    #train_set    = DataLoader(train_list, batch_size=len(train_list))
+    train_set    = DataLoader(train_list, batch_size=50, shuffle=True)
+    validate_set = DataLoader(validate_list, batch_size=len(validate_list))
+    test_set     = DataLoader(test_list, batch_size=len(test_list))
 
     model = RouterGNN(input_dim=2, hidden_dim=hidden_dim, num_layers=num_layers)
 
-    train_model(model, train_set, 500, 0.001, verbose=True)
+    train_model(model, train_set, 500, 0.01, verbose=True)
 
-    val_aug, val_base = get_examples()
+    test_model(model, validate_set, name="RouterGNN Validate")
 
-    test_model(model, val_aug, name="RouterGNN Validate")
+    test_model(model, test_set, name="RouterGNN Test")
 
-    test_model(model, test_set, name="RouterGNN")
     test_model(two_pin_manhattan_wl_pred, test_set, name="Mahattan")
 
 if __name__ == '__main__':

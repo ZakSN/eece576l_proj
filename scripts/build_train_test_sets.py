@@ -11,11 +11,11 @@ class TGraph:
     loads it from a file and transforms it into an edge list representation
     '''
     def __init__(self, graph):
-        self.load_graph(graph)
+        self.graph = os.path.abspath(graph)
+        self.load_graph()
 
-    def load_graph(self, graph):
-        graph = os.path.abspath(graph)
-
+    def load_graph(self):
+        graph = self.graph
         with np.load(graph) as f:
             # csr_array adjacency matrix components
             self.adj_data = f["adj_data"]
@@ -100,7 +100,7 @@ def build_placement_examples(tgraph, augmentation_number=0):
 
     return augmentation_list, base
 
-def build_routing_examples(tgraph, augmentation_number, k_hop=None):
+def build_routing_examples(tgraph, aug_mult=10, train_val_split=0.9, k_hop=None, subsample_test=False):
     '''
     Turn a tgraph into routing (wirelength) examples
 
@@ -108,6 +108,11 @@ def build_routing_examples(tgraph, augmentation_number, k_hop=None):
     - a routing example with augmentation_number edge <-> wl pairs
     - a routing example with all of the edge <-> wl pairs described in u_nodes
     '''
+    print("Building Routing Example From",tgraph.graph)
+    if len(tgraph.u_edges) <= 1:
+        #XXX some graphs have no u_edges, skip for now
+        return None, None, None
+
     # figure out the indices of the u_edges
     # Qwen Code...
     max_node = int(max(tgraph.edge_index.max(), tgraph.u_edges.max()))
@@ -122,50 +127,86 @@ def build_routing_examples(tgraph, augmentation_number, k_hop=None):
     all_edges = torch.arange(E)
 
     base_edges = torch.as_tensor(indices, dtype=torch.long)
-    aug_edges  = all_edges[~torch.isin(all_edges, base_edges)]
+    other_edges  = all_edges[~torch.isin(all_edges, base_edges)]
 
     def build_data_obj(ei, k_hop=None):
-        edge = tgraph.edge_index[:,ei]
-        seed = torch.unique(edge.flatten())
+        edges = tgraph.edge_index[:,ei]
         if k_hop != None:
-            '''
-            subgraph induced by edges to predict
-            '''
-            subset, edge_index, mapping, _ = k_hop_subgraph(
-                node_idx=seed,
-                num_hops=k_hop,
-                edge_index=tgraph.edge_index,
-                relabel_nodes=True
-            )
-            x = tgraph.x[subset]
-
-            src_list = []
-            trg_list = []
-            # my best effort:
-            for e in edge.split(1, dim=1):
-                new_src = mapping[(seed == e[0]).nonzero().squeeze().item()]
-                new_trg = mapping[(seed == e[1]).nonzero().squeeze().item()]
-                src_list.append(new_src)
-                trg_list.append(new_trg)
-            new_src = torch.stack(src_list)
-            new_trg = torch.stack(trg_list)
-            new_edge = torch.stack([new_src, new_trg],dim=0)
-
-            edge = new_edge
+            edge_index, x, edges = compute_k_hop_subgraph_from_edges(
+                                       k_hop,
+                                       tgraph.x,
+                                       tgraph.edge_index,
+                                       edges)
         else:
             x = tgraph.x
             edge_index = tgraph.edge_index
         d = torch_geometric.data.Data(
             x=x,
-            edge=edge.T,
+            edge=edges.T,
             edge_index=edge_index,
             y=tgraph.edge_weights[ei]
         )
         return d
 
-    r_aug_edges = aug_edges[torch.randperm(len(aug_edges))[:augmentation_number]]
+    r_other_edges = other_edges[torch.randperm(len(other_edges))]
+    if len(base_edges)*aug_mult < len(r_other_edges):
+        r_other_edges = r_other_edges[:len(base_edges)*aug_mult]
 
-    return build_data_obj(r_aug_edges, k_hop=k_hop), build_data_obj(base_edges)
+    training_num = int(len(r_other_edges)*train_val_split)
+
+    r_train_edges = r_other_edges[:training_num]
+    r_validate_edges = r_other_edges[training_num:]
+
+    train    = build_data_obj(r_train_edges, k_hop=k_hop)
+    validate = build_data_obj(r_validate_edges, k_hop=k_hop)
+    if not subsample_test:
+        test = build_data_obj(base_edges)
+    else:
+        test = build_data_obj(base_edges, k_hop=k_hop)
+
+    return train, validate, test
+
+def compute_k_hop_subgraph_from_edges(k_hop, x, edge_index, edges):
+    '''
+    For the graph described by edge_index, compute the subgraph reachable in k
+    hops from the nodes in the list edges.
+
+    Returns:
+    - edge_index of subgraph with relabelled nodes
+    - subset of node features associated with subgraph
+    - list of edges with new node labels
+    -
+    '''
+    # the seed nodes are all of the unique nodes in edges
+    seed = torch.unique(edges.flatten())
+
+    # PyG builtin to compute k_hop_subgraph
+    subset, new_edge_index, mapping, _ = k_hop_subgraph(
+        node_idx=seed,
+        num_hops=k_hop,
+        edge_index=edge_index,
+        relabel_nodes=True
+    )
+    # Subsample node features
+    new_x = x[subset]
+
+    # use the node mapping transform node labels in edges
+    # XXX: probably not the best way to write this...
+    src_list = []
+    trg_list = []
+    for e in edges.split(1, dim=1):
+        new_src = mapping[(seed == e[0]).nonzero().squeeze().item()]
+        new_trg = mapping[(seed == e[1]).nonzero().squeeze().item()]
+        src_list.append(new_src)
+        trg_list.append(new_trg)
+    new_src = torch.stack(src_list)
+    new_trg = torch.stack(trg_list)
+    new_edges = torch.stack([new_src, new_trg],dim=0)
+
+    subset_max_node = len(x)
+    assert (new_edges >=0 ).all() and (new_edges <= subset_max_node).all(), "new_edges must be in range [0,{subset_max_node}], but got [{edges.min().item()},{edges.max.item()}]"
+
+    return new_edge_index, new_x, new_edges
 
 '''
 tgraph = TGraph("../graphs/regex_coprocessor_6_1.npz")
