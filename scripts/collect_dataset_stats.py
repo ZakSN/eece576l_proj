@@ -58,6 +58,7 @@ def compute_mean_stats(dataset):
         s.append((k, count, *avg))
     g_avg = tuple(x/g_count for x in g_total)
     s.append(('All', g_count, *g_avg))
+    s.append(('Total', g_count, *g_total))
     return s
 
 def print_formatted_tuples(data):
