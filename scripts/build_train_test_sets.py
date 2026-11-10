@@ -113,6 +113,10 @@ def build_routing_examples(tgraph, aug_mult=10, train_val_split=0.9, k_hop=None,
         #XXX some graphs have no u_edges, skip for now
         return None, None, None
 
+    # remove absolute location information from tgraph:
+    mins = tgraph.x.min(dim=0).values
+    tgraph.x = tgraph.x - mins
+
     # figure out the indices of the u_edges
     # Qwen Code...
     max_node = int(max(tgraph.edge_index.max(), tgraph.u_edges.max()))
