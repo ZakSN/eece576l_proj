@@ -37,13 +37,13 @@ class RouterGNN(nn.Module):
     i.e. every node has a 2D co-ord associated with it
     goal is to predict edge weights
     '''
-    def __init__(self, input_dim, hidden_dim, num_layers=2):
+    def __init__(self, input_dim, edge_dim, hidden_dim, num_layers=2):
         super().__init__()
         self.layers = nn.ModuleList()
         # Stack of MPNNs
-        self.layers.append(SimpleGNNLayer(input_dim, 0, hidden_dim))
+        self.layers.append(SimpleGNNLayer(input_dim, edge_dim, hidden_dim))
         for _ in range(num_layers - 1):
-            self.layers.append(SimpleGNNLayer(hidden_dim, 0, hidden_dim))
+            self.layers.append(SimpleGNNLayer(hidden_dim, edge_dim, hidden_dim))
 
         # Edge prediction
         self.rho = nn.Sequential(
@@ -62,10 +62,10 @@ class RouterGNN(nn.Module):
         #return p.abs()
         return self.rho(torch.cat([x_i, x_j], dim=-1))
 
-    def forward(self, x, edge_index, edge):
+    def forward(self, x, edge_index, edge, edge_attr):
         # Pass through GNN layers
         for layer in self.layers:
-            x = layer(x, edge_index)
+            x = layer(x, edge_index, edge_attr=edge_attr)
             x = torch.relu(x)
         wl = self.edge_predictor(x, edge)
         return wl

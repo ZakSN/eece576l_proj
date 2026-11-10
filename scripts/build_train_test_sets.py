@@ -129,6 +129,9 @@ def build_routing_examples(tgraph, aug_mult=10, train_val_split=0.9, k_hop=None,
     base_edges = torch.as_tensor(indices, dtype=torch.long)
     other_edges  = all_edges[~torch.isin(all_edges, base_edges)]
 
+    known_weights = tgraph.edge_weights.clone()
+    known_weights[base_edges] = 1
+
     def build_data_obj(ei, k_hop=None):
         edges = tgraph.edge_index[:,ei]
         if k_hop != None:
@@ -143,6 +146,7 @@ def build_routing_examples(tgraph, aug_mult=10, train_val_split=0.9, k_hop=None,
         d = torch_geometric.data.Data(
             x=x,
             edge=edges.T,
+            edge_attr=known_weights,
             edge_index=edge_index,
             y=tgraph.edge_weights[ei]
         )

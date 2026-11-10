@@ -36,9 +36,9 @@ class SimpleGNNLayer(MessagePassing):
         return self.propagate(edge_index, x=x, edge_attr=edge_attr)
 
     def message(self, x_i, x_j, edge_attr=None):
-        # PyG automatically infers x_i, x_j, e_ij
+        # PyG automatically infers x_i, x_j
         if edge_attr != None:
-            msg_input = torch.cat([x_i, x_j, e_ij], dim=-1)
+            msg_input = torch.cat([x_i, x_j, edge_attr.unsqueeze(1)], dim=1)
         else:
             msg_input = torch.cat([x_i, x_j], dim=-1)
         return self.message_mlp(msg_input)

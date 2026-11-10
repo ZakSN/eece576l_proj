@@ -40,7 +40,7 @@ def train_model(model, loader, epoch, lr, verbose=False):
         optimizer.zero_grad()
 
         for batch in loader:
-            out = model(x=batch.x, edge_index=batch.edge_index, edge=batch.edge.T)
+            out = model(x=batch.x, edge_index=batch.edge_index, edge_attr=batch.edge_attr, edge=batch.edge.T)
             loss = criterion(out.squeeze(), batch.y)
 
         loss.backward()
@@ -59,7 +59,7 @@ def train_model(model, loader, epoch, lr, verbose=False):
 
 def test_model(model, loader, name=""):
     for batch in loader:
-        pred = model(x=batch.x, edge_index=batch.edge_index, edge=batch.edge.T)
+        pred = model(x=batch.x, edge_index=batch.edge_index, edge_attr=batch.edge_attr, edge=batch.edge.T)
 
     print(name,"Accuracy:")
     report_stats(pred.squeeze(), batch.y, verbose=True)
@@ -94,7 +94,7 @@ def main():
     parser.add_argument("graph_files", type=str, nargs='+', help="Path to the graph NPZ files")
     args = parser.parse_args()
 
-    hidden_dim = 64
+    hidden_dim = 32
     num_layers = 2
 
     def get_examples():
@@ -104,7 +104,7 @@ def main():
 
         for gf in args.graph_files:
             tgraph = TGraph(gf)
-            train, validate, test = build_routing_examples(tgraph, k_hop=num_layers, subsample_test=True)
+            train, validate, test = build_routing_examples(tgraph, k_hop=num_layers)
             if (train != None):
                 train_list.append(train)
                 validate_list.append(validate)
@@ -127,7 +127,7 @@ def main():
     validate_set = DataLoader(validate_list, batch_size=len(validate_list))
     test_set     = DataLoader(test_list, batch_size=len(test_list))
 
-    model = RouterGNN(input_dim=2, hidden_dim=hidden_dim, num_layers=num_layers)
+    model = RouterGNN(input_dim=2, edge_dim=1, hidden_dim=hidden_dim, num_layers=num_layers)
 
     train_model(model, train_set, 500, 0.01, verbose=True)
 
