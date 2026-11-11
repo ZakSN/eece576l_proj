@@ -50,7 +50,7 @@ class RouterGNN(nn.Module):
             nn.Linear(hidden_dim + hidden_dim, hidden_dim),
             nn.ReLU(),
             nn.Linear(hidden_dim, 1),
-            nn.Softplus()
+            #nn.Softplus()
         )
 
     def edge_predictor(self, x, edge):

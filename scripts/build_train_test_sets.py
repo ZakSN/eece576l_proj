@@ -114,8 +114,10 @@ def build_routing_examples(tgraph, aug_mult=10, train_val_split=0.9, k_hop=None,
         return None, None, None
 
     # remove absolute location information from tgraph:
-    mins = tgraph.x.min(dim=0).values
-    tgraph.x = tgraph.x - mins
+    #mins = tgraph.x.min(dim=0).values
+    #tgraph.x = tgraph.x - mins
+    means = tgraph.x.mean(dim=0)
+    tgraph.x = tgraph.x - means
 
     # figure out the indices of the u_edges
     # Qwen Code...
