@@ -197,24 +197,30 @@ class WriteWAGraph(Job):
         adj_mat = csr_array((wl, (src, snk)), shape=(N,N))
 
         # extract node features (where available):
-        node_features = np.empty((len(nodelist), 2), dtype='int16')
+        node_features = np.empty((len(nodelist), 3), dtype='int16')
         for n in nodelist:
             sl = analyzer.phys.strList
             seg = analyzer.G.nodes[n]['segment']
             w = seg.which()
             s = ''
+            type_code = 0
             if w == 'belPin':
+                type_code = 1
                 s = sl[seg.belPin.site]
             elif w == 'sitePin':
+                type_code = 2
                 s = sl[seg.sitePin.site]
             elif w == 'pip':
+                type_code = 3
                 s = sl[seg.pip.tile]
             elif w == 'sitePIP':
+                type_code = 4
                 s = sl[seg.sitePIP.site]
             matches = re.findall(r'\d+', s)
             numbers = list(map(int, matches))
             node_features[n][0] = numbers[0]
             node_features[n][1] = numbers[1]
+            node_features[n][2] = type_code
 
         graph_path = physical_netlist.split('.')[0] + '.npz'
 

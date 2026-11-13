@@ -8,7 +8,8 @@ graph connections. Its output is a tensor of manhattan distances for each edge
 in edge.
 '''
 
-def two_pin_manhattan_wl_pred(x, edge_index, edge, verbose=False):
+def two_pin_manhattan_wl_pred(x, edge_index, edge, verbose=False, **kwargs):
+    x = x[:,0:1]
     src = edge[0]
     trg = edge[1]
 
