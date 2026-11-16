@@ -212,5 +212,7 @@ def main(print_histo=True):
         print("Distribution of Labelled edge weights")
         print_ascii_histogram(other_edges)
 
+    return graphs
+
 if __name__ == "__main__":
     main()
