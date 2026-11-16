@@ -1,21 +1,79 @@
 import tgraph
 import numpy as np
 
+import torch
 import torch_geometric
 from torch_geometric.loader import DataLoader
+from torch_geometric.utils._subgraph import k_hop_subgraph
 
-def convert_to_dataset(datalist, batch_size, shuffle, augment):
+def subsample_graph(k_hop, x, edge, edge_attr, edge_index):
+    '''
+    Compute the subgraph reachable from edge in k hops
+    '''
+    if k_hop == None:
+        return x, edge, edge_attr, edge_index
+
+    # Nodes to expand from
+    seed = torch.unique(edge.flatten())
+
+    # subsample the graph
+    subset, new_edge_index, mapping, edge_mask = k_hop_subgraph(
+        node_idx=seed,
+        num_hops=k_hop,
+        edge_index=edge_index,
+        relabel_nodes=True
+    )
+
+    # subsample nodes
+    new_x = x[subset]
+
+    # use the node mapping transform node labels in edges
+    # XXX: probably not the best way to write this...
+    src_list = []
+    trg_list = []
+    for e in edge.split(1, dim=1):
+        new_src = mapping[(seed == e[0]).nonzero().squeeze().item()]
+        new_trg = mapping[(seed == e[1]).nonzero().squeeze().item()]
+        src_list.append(new_src)
+        trg_list.append(new_trg)
+    new_src = torch.stack(src_list)
+    new_trg = torch.stack(trg_list)
+    new_edge = torch.stack([new_src, new_trg],dim=0)
+
+    new_edge_attr = edge_attr[edge_mask]
+
+    subset_max_node = len(x)
+    assert (new_edge >=0 ).all() and (new_edge <= subset_max_node).all(), "new_edge must be in range [0,{subset_max_node}], but got [{edge.min().item()},{edge.max.item()}]"
+
+    return new_x, new_edge, new_edge_attr, new_edge_index
+
+def convert_to_dataset(datalist, batch_size, shuffle, augment, k_hop):
+    '''
+    Pipeline of optimizations and transformations to apply to all graphs
+    returns a DataLoader
+    '''
     dataset = []
     for datapoint in datalist:
         x = datapoint.x
         edge_index = datapoint.edge_index
-        edge_attr = None
+        edge_attr = torch.empty(datapoint.edge_weights.shape)
+
+        # augment the dataset (use edges outside of u_edges)
         if augment:
             edge = datapoint.edge_index
             y = datapoint.edge_weights
         else:
             edge = datapoint.u_edges.T
             y = datapoint.edge_weights[datapoint.base_edges]
+
+        # subsample the graph
+        x, edge, edge_attr, edge_index = subsample_graph(k_hop,
+                                                         x,
+                                                         edge,
+                                                         edge_attr,
+                                                         edge_index
+                                                        )
+
         d = torch_geometric.data.Data(
             x=x,
             edge=edge.T,
@@ -26,11 +84,11 @@ def convert_to_dataset(datalist, batch_size, shuffle, augment):
         dataset.append(d)
     return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle)
 
-def main(graphs, train=0.8, validate=0.1, test=0.1, augment=False):
+def main(graphs, train=0.8, validate=0.1, test=0.1, augment=False, k_hop=None):
     full = train + validate + test
     if full != 1.0:
         raise ValueError(f"Bad Split: {train} + {validate} + {test} = {full}")
-   
+
     # Remove graphs with no base edges
     # TODO: could be used if augment is set to True
     cleaned = []
@@ -50,9 +108,9 @@ def main(graphs, train=0.8, validate=0.1, test=0.1, augment=False):
     val_list   = [graphs[i] for i in indices[train_end:val_end]]
     test_list  = [graphs[i] for i in indices[val_end:]]
 
-    train_set = convert_to_dataset(train_list, 50, True, augment)
-    val_set   = convert_to_dataset(val_list, len(val_list), False, augment)
-    test_set = convert_to_dataset(test_list, len(test_list), False, augment)
+    train_set = convert_to_dataset(train_list, 50, True, augment, k_hop)
+    val_set   = convert_to_dataset(val_list, len(val_list), False, augment, k_hop)
+    test_set = convert_to_dataset(test_list, len(test_list), False, augment, k_hop)
 
     edge_count = lambda dataset: sum([len(y.y) for y in dataset])
     print("Training Graphs:  ",len(train_set.dataset),"Edges",edge_count(train_set))
