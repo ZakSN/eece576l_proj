@@ -41,6 +41,9 @@ def compute_edge_attr(x, edge_index, write_image=False):
 
     edge_attr.append(rectangle_sums)
 
+    manhattan = torch.abs(x_trg - x_src) # horizontal and vertical distance
+    edge_attr.append(manhattan)
+
     return torch.cat(edge_attr, dim=-1)
 
 def subsample_graph(k_hop, x, edge, edge_attr, edge_index):
@@ -95,7 +98,7 @@ def convert_to_dataset(datalist, batch_size, shuffle, augment, k_hop):
         edge_index = datapoint.edge_index
         edge_attr = torch.empty(datapoint.edge_weights.shape)
 
-        edge_attr = compute_edge_attr(x, edge_index, write_image=True)
+        edge_attr = compute_edge_attr(x, edge_index, write_image=False)
 
         # augment the dataset (use edges outside of u_edges)
         if augment:

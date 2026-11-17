@@ -38,7 +38,7 @@ def train_model(model, loader, epoch, lr, name):
             optimizer.zero_grad()
             out = model(x=batch.x,
                         edge_index=batch.edge_index,
-                        #edge_attr=batch.edge_attr,
+                        edge_attr=batch.edge_attr,
                         edge=batch.edge.T
                        )
             loss = nn.MSELoss()(out.squeeze(), batch.y)
@@ -58,7 +58,7 @@ def test_model(model, loader, name=""):
         for batch in loader:
             pred = model(x=batch.x,
                          edge_index=batch.edge_index,
-                         #edge_attr=batch.edge_attr,
+                         edge_attr=batch.edge_attr,
                          edge=batch.edge.T
                         )
 
@@ -91,9 +91,9 @@ def main():
     train, validate, test = build_train_test_sets.main(graphs, augment=False, k_hop=num_layers)
     print()
 
-    model = RouterGNN(input_dim=3, edge_dim=0, hidden_dim=hidden_dim, num_layers=num_layers)
+    model = RouterGNN(input_dim=3, edge_dim=3, hidden_dim=hidden_dim, num_layers=num_layers)
 
-    train_model(model, train, 100, 0.01, "RouterGNN Train")
+    train_model(model, train, 500, 0.01, "RouterGNN Train")
 
     test_model(model, validate, "RouterGNN Validate")
 
