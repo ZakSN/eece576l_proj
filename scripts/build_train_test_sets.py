@@ -6,6 +6,43 @@ import torch_geometric
 from torch_geometric.loader import DataLoader
 from torch_geometric.utils._subgraph import k_hop_subgraph
 
+import congestion_map
+
+def compute_edge_attr(x, edge_index, write_image=False):
+    '''
+    Compute edge attributes
+    '''
+    # XVU3P Arch. constants
+    MAX_X = 168
+    MAX_Y = 299
+
+    edge_attr = []
+
+    pointwise = congestion_map.pointwise_congestion_map(x, edge_index, MAX_X, MAX_Y)
+    if write_image:
+        congestion_map.save_congestion_map(pointwise, 'pointwise.png')
+
+    rectangle = congestion_map.rectangle_congestion_map(x, edge_index, MAX_X, MAX_Y)
+    if write_image:
+        congestion_map.save_congestion_map(rectangle, 'rectangle.png')
+
+    summed = pointwise + rectangle
+    if write_image:
+        congestion_map.save_congestion_map(summed, 'summed.png')
+
+    if x.shape[1] > 2:
+        x_src = x[:,:2][edge_index[0]]
+        x_trg = x[:,:2][edge_index[1]]
+    else:
+        x_src = x[edge_index[0]]
+        x_trg = x[edge_index[1]]
+
+    rectangle_sums = congestion_map.compute_rectangle_sums(summed, x_src, x_trg)
+
+    edge_attr.append(rectangle_sums)
+
+    return torch.cat(edge_attr, dim=-1)
+
 def subsample_graph(k_hop, x, edge, edge_attr, edge_index):
     '''
     Compute the subgraph reachable from edge in k hops
@@ -57,6 +94,8 @@ def convert_to_dataset(datalist, batch_size, shuffle, augment, k_hop):
         x = datapoint.x
         edge_index = datapoint.edge_index
         edge_attr = torch.empty(datapoint.edge_weights.shape)
+
+        edge_attr = compute_edge_attr(x, edge_index, write_image=True)
 
         # augment the dataset (use edges outside of u_edges)
         if augment:

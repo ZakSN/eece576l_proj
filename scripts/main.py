@@ -32,7 +32,7 @@ def train_model(model, loader, epoch, lr, name):
     model.train()
 
     for step in range(1, epoch):
-        
+
         total_loss = 0
         for batch in loader:
             optimizer.zero_grad()
