@@ -8,6 +8,7 @@ class TGraph:
     def __init__(self, graph):
         print("Loading Graph From",graph)
         self.load_graph(graph)
+        self.graph = graph
 
     def load_graph(self, graph):
         graph = os.path.abspath(graph)
@@ -36,6 +37,9 @@ class TGraph:
         if self.u_edges.shape[0] == 0:
             print("\t Warning:",os.path.basename(graph),"has no u_edges")
             self.u_edges = torch.as_tensor(np.empty((1,2)))
+        if self.edge_index.shape[1] == 0:
+            print("\t Critical:",os.path.basename(graph),"has no edge_index. Bailing out.")
+            return
         self.base_edges, self.other_edges = self.get_edge_indices()
         if self.other_edges.shape[0] == self.edge_index.shape[1]:
             print("\t",os.path.basename(graph)," may be a Base Compile with no unlabelled elements")
@@ -46,10 +50,16 @@ class TGraph:
             # we have type codes identifying sites/tiles, and can therefore
             # repair node co-ords. Typecode 3 is routing tiles, which do not
             # need X co-ord to be repaired
-            self.x = self.sitetotile(self.x, 3)
+            x = self.sitetotile(self.x, 3)
+            pos = x[:,:2]
+            mins = pos.min(dim=0).values
+            pos = pos - mins
+            self.x = torch.cat([pos,x[:,2:]],dim=-1)
         else:
             # If type codes are missing we can't fix co-ords
             print("\tWarning: No typecodes, co-ords probably wrong!")
+            mins = self.x.min(dim=0).values
+            self.x = self.x - mins
 
     def get_edge_indices(self):
         # The dataset stores u_edges as a list of (a -> b) edges
@@ -201,16 +211,18 @@ def main(print_histo=True):
     other_edges = []
     for gf in args.graph_files:
         T = TGraph(gf)
-        graphs.append(T)
-        base_edges.append(T.edge_weights[T.base_edges])
-        other_edges.append(T.edge_weights[T.other_edges])
+        if T.edge_index.shape[1] > 0:
+            graphs.append(T)
+            base_edges.append(T.edge_weights[T.base_edges])
+            other_edges.append(T.edge_weights[T.other_edges])
     if print_histo:
         base_edges = torch.cat(base_edges, dim=-1)
         other_edges = torch.cat(other_edges, dim=-1)
         print("Distribution of Unlabelled edge weights")
         print_ascii_histogram(base_edges)
-        print("Distribution of Labelled edge weights")
-        print_ascii_histogram(other_edges)
+        # Printing distrib of labelled edge weights is pretty slow
+        #print("Distribution of Labelled edge weights")
+        #print_ascii_histogram(other_edges)
 
     return graphs
 
