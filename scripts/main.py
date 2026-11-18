@@ -91,9 +91,9 @@ def main():
     train, validate, test = build_train_test_sets.main(graphs, augment=False, k_hop=num_layers)
     print()
 
-    model = RouterGNN(input_dim=3, edge_dim=3, hidden_dim=hidden_dim, num_layers=num_layers)
+    model = RouterGNN(input_dim=12, edge_dim=9, hidden_dim=hidden_dim, num_layers=num_layers)
 
-    train_model(model, train, 500, 0.01, "RouterGNN Train")
+    train_model(model, train, 500, 0.1, "RouterGNN Train")
 
     test_model(model, validate, "RouterGNN Validate")
 
