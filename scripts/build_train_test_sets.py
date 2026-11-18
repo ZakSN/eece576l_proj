@@ -7,6 +7,8 @@ from torch_geometric.loader import DataLoader
 from torch_geometric.utils._subgraph import k_hop_subgraph
 
 import congestion_map
+from add_physical_edges import add_physical_edges
+from local_congestion_feature import extract_windows
 
 def compute_edge_attr(x, edge_index, write_image=False):
     '''
@@ -44,7 +46,40 @@ def compute_edge_attr(x, edge_index, write_image=False):
     manhattan = torch.abs(x_trg - x_src) # horizontal and vertical distance
     edge_attr.append(manhattan)
 
-    return torch.cat(edge_attr, dim=-1)
+    # horizontal discontinuities from XCVU3P
+    io = torch.tensor([35,71])
+    uram = torch.tensor([25,42,61,78])
+
+    left = torch.min(x_src[:, 0], x_trg[:, 0])
+    right = torch.max(x_src[:, 0], x_trg[:, 0])
+
+    discont_vals = torch.cat([io,uram])
+
+    cond = (discont_vals.unsqueeze(0) > left.unsqueeze(1)) & \
+           (discont_vals.unsqueeze(0) < right.unsqueeze(1))
+
+    count = cond.sum(dim=1, keepdim=True)
+
+    edge_attr.append(cond)
+
+    return torch.cat(edge_attr, dim=-1), summed
+
+def compute_node_features(x, congestion_map):
+    # congestion windows
+    K = 3
+    if x.shape[1] > 2:
+        f = extract_windows(congestion_map, x[:,:2].type(torch.int32), K)
+    else:
+        f = extract_windows(congestion_map, x.type(torch.int32), K)
+    return torch.cat([x, f], dim=-1)
+    '''
+    # type_code to one_hot
+    if x.shape[1] > 2:
+        return torch.cat([x[:,:2],torch.nn.functional.one_hot(x[:,2].to(torch.int64),num_classes=5)],dim=-1)
+    else:
+        return x
+    '''
+
 
 def subsample_graph(k_hop, x, edge, edge_attr, edge_index):
     '''
@@ -87,26 +122,46 @@ def subsample_graph(k_hop, x, edge, edge_attr, edge_index):
 
     return new_x, new_edge, new_edge_attr, new_edge_index
 
-def convert_to_dataset(datalist, batch_size, shuffle, augment, k_hop):
+def add_physical_edges_w(x, edge_index, edge, horizon):
+    '''
+    Add edges between seed nodes and physicall adjacent, but eletrically unconnected
+    nodes
+    '''
+
+    if x.shape[1] > 2:
+        x = x[:,:2]
+
+    seed = torch.unique(edge.flatten())
+
+    return add_physical_edges(x, edge_index, seed, horizon)
+
+def convert_to_dataset(datalist, batch_size, shuffle, augment, k_hop, aug_frac=0.25):
     '''
     Pipeline of optimizations and transformations to apply to all graphs
     returns a DataLoader
     '''
     dataset = []
-    for datapoint in datalist:
+    for datapoint_idx, datapoint in enumerate(datalist):
+        completion = str(int((datapoint_idx/len(datalist))*100))+'%'
+        print(completion,"Converting",datapoint.graph,"to datapoint", end='\r', flush=True)
         x = datapoint.x
         edge_index = datapoint.edge_index
         edge_attr = torch.empty(datapoint.edge_weights.shape)
 
-        edge_attr = compute_edge_attr(x, edge_index, write_image=False)
-
         # augment the dataset (use edges outside of u_edges)
         if augment:
-            edge = datapoint.edge_index
-            y = datapoint.edge_weights
+            indices = torch.randperm(int(edge_index.shape[1]*aug_frac))
+            edge = datapoint.edge_index[:,indices]
+            y = datapoint.edge_weights[indices]
         else:
             edge = datapoint.u_edges.T
             y = datapoint.edge_weights[datapoint.base_edges]
+
+        # add connections:
+        #edge_index = add_physical_edges_w(x, edge_index, edge, k_hop)
+
+        edge_attr, cmap = compute_edge_attr(x, edge_index, write_image=False)
+        x = compute_node_features(x, cmap)
 
         # subsample the graph
         x, edge, edge_attr, edge_index = subsample_graph(k_hop,
@@ -155,6 +210,7 @@ def main(graphs, train=0.8, validate=0.1, test=0.1, augment=False, k_hop=None):
     test_set = convert_to_dataset(test_list, len(test_list), False, augment, k_hop)
 
     edge_count = lambda dataset: sum([len(y.y) for y in dataset])
+    print()
     print("Training Graphs:  ",len(train_set.dataset),"Edges",edge_count(train_set))
     print("Validation Graphs:",len(val_set.dataset),"Edges",edge_count(val_set))
     print("Test Graphs:      ",len(test_set.dataset),"Edges",edge_count(test_set))
