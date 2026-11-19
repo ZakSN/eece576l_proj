@@ -27,7 +27,7 @@ sys.path.remove(classicaldir)
 def train_model(model, loader, epoch, lr, name):
     print("Training Config:",epoch,lr)
 
-    optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=0.001)
+    optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=0.01)
 
     model.train()
 
@@ -91,7 +91,7 @@ def main():
     train, validate, test = build_train_test_sets.main(graphs, augment=False, k_hop=num_layers)
     print()
 
-    model = RouterGNN(input_dim=12, edge_dim=9, hidden_dim=hidden_dim, num_layers=num_layers)
+    model = RouterGNN(input_dim=28, edge_dim=9, hidden_dim=hidden_dim, num_layers=num_layers)
 
     train_model(model, train, 500, 0.001, "RouterGNN Train")
 

@@ -66,7 +66,7 @@ def compute_edge_attr(x, edge_index, write_image=False):
 
 def compute_node_features(x, congestion_map):
     # congestion windows
-    K = 3
+    K = 5
     if x.shape[1] > 2:
         f = extract_windows(congestion_map, x[:,:2].type(torch.int32), K)
     else:
