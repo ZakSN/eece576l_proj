@@ -135,6 +135,25 @@ def add_physical_edges_w(x, edge_index, edge, horizon):
 
     return add_physical_edges(x, edge_index, seed, horizon)
 
+class GraphData(torch_geometric.data.Data):
+    """
+    Data object whose 'edge' attribute (target edges, one row per target edge,
+    shape (E,2)) holds node indices. PyG's DataLoader only auto-increments
+    attributes whose name contains 'index' (e.g. edge_index) when batching;
+    plain 'edge' is concatenated without any per-graph offset, so target edges
+    of every graph after the first in a batch would remain local indices and
+    index into the wrong graph's node embeddings. __inc__ overrides the
+    increment for 'edge' so it is offset by num_nodes per graph, like edge_index.
+    """
+    def __inc__(self, key, value, *args, **kwargs):
+        if key == 'edge':
+            num_nodes = self.num_nodes
+            if num_nodes is None:
+                raise RuntimeError("Cannot resolve num_nodes for 'edge'")
+            return num_nodes
+        return super().__inc__(key, value, *args, **kwargs)
+
+
 def convert_to_dataset(datalist, batch_size, shuffle, augment, k_hop, aug_frac=0.25):
     '''
     Pipeline of optimizations and transformations to apply to all graphs
@@ -171,7 +190,8 @@ def convert_to_dataset(datalist, batch_size, shuffle, augment, k_hop, aug_frac=0
                                                          edge_index
                                                         )
 
-        d = torch_geometric.data.Data(
+        #d = torch_geometric.data.Data(
+        d = GraphData(
             x=x,
             edge=edge.T,
             edge_attr=edge_attr,
