@@ -154,7 +154,7 @@ def convert_to_dataset(datalist, batch_size, shuffle, augment, k_hop, aug_frac=0
             edge = datapoint.edge_index[:,indices]
             y = datapoint.edge_weights[indices]
         else:
-            edge = datapoint.u_edges.T
+            edge = datapoint.edge_index[:,datapoint.base_edges]
             y = datapoint.edge_weights[datapoint.base_edges]
 
         # add connections:
@@ -205,7 +205,10 @@ def main(graphs, train=0.8, validate=0.1, test=0.1, augment=False, k_hop=None):
     val_list   = [graphs[i] for i in indices[train_end:val_end]]
     test_list  = [graphs[i] for i in indices[val_end:]]
 
-    train_set = convert_to_dataset(train_list, 50, True, augment, k_hop)
+    batch_size = int(len(train_list)/3)
+    print("Batch Size:",batch_size)
+
+    train_set = convert_to_dataset(train_list, batch_size, True, augment, k_hop)
     val_set   = convert_to_dataset(val_list, len(val_list), False, augment, k_hop)
     test_set = convert_to_dataset(test_list, len(test_list), False, augment, k_hop)
 

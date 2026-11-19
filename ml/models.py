@@ -27,23 +27,16 @@ class RouterGNN(nn.Module):
             nn.Linear(hidden_dim, 1),
         )
 
-    def edge_predictor(self, pos, x, edge):
+    def edge_predictor(self, x, edge):
         x_i = x[edge[0]]
         x_j = x[edge[1]]
 
         return self.rho(torch.cat([x_i, x_j], dim=-1))
-
-        src = pos[edge[0]]
-        trg = pos[edge[1]]
-        d = torch.abs(src - trg)
-
-        pred = self.rho(torch.cat([x_i,x_j],dim=-1))
-        return d[:,0]*pred[:,0] + d[:,1]*pred[:,1] + pred[:,2]
 
     def forward(self, x, edge_index, edge, edge_attr=None):
         # Pass through GNN layers
         for layer in self.layers:
             x = layer(x, edge_index, edge_attr)
             x = torch.relu(x)
-        wl = self.edge_predictor(x[:,:2], x, edge)
+        wl = self.edge_predictor(x, edge)
         return wl
