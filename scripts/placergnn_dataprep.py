@@ -1,8 +1,36 @@
 import torch
 import torch_geometric
 from torch_geometric.loader import DataLoader
+from torch_geometric.utils._subgraph import k_hop_subgraph
+
+def subsample_graph(k_hop, x, edge_index, u_nodes):
+    if k_hop == None:
+        return x, edge_index, u_nodes
+
+    subset, new_edge_index, mapping, _ = k_hop_subgraph(
+        node_idx=u_nodes,
+        num_hops=k_hop,
+        edge_index=edge_index,
+        relabel_nodes=True
+    )
+
+    new_x = x[subset]
+
+    new_u_nodes = mapping
+
+    return new_x, new_edge_index, new_u_nodes
+
+class GraphData(torch_geometric.data.Data):
+    def __inc__(self, key, value, *args, **kwargs):
+        if key == 'u_nodes':
+            num_nodes = self.num_nodes
+            if num_nodes is None:
+                raise RuntimeError("Cannot resolve num_nodes for 'u_nodes'")
+            return num_nodes
+        return super().__inc__(key, value, *args, **kwargs)
 
 def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
+    k_hop = kwargs.get('k_hop', None)
     dataset = []
     for datapoint_idx, datapoint in enumerate(datalist):
         completion = str(int((datapoint_idx/len(datalist))*100))+'%'
@@ -12,13 +40,15 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         x[datapoint.u_nodes,:] = torch.tensor([-1,-1,-1],dtype=torch.float)
         edge_index = datapoint.edge_index
         u_nodes = datapoint.u_nodes
-        y = datapoint.x[:,:2]
+        y = datapoint.x
 
-        d = torch_geometric.data.Data(
+        # subsample graph:
+        x, edge_index, u_nodes = subsample_graph(k_hop, x, edge_index, u_nodes)
+
+        d = GraphData(
             x=x,
-            edge_attr=None,
             edge_index=edge_index,
-            node_index=u_nodes,
+            u_nodes=u_nodes,
             y=y
         )
         dataset.append(d)

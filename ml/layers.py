@@ -21,7 +21,7 @@ class SimpleGNNLayer(MessagePassing):
         # Message Function
         self.message_mlp = nn.Sequential(
             nn.Linear(2 * node_dim + edge_dim, hidden_dim),
-            nn.BatchNorm1d(hidden_dim),
+            nn.LayerNorm(hidden_dim),
             nn.ReLU(),
             nn.Linear(hidden_dim, hidden_dim)
         )
@@ -29,7 +29,7 @@ class SimpleGNNLayer(MessagePassing):
         # Update Function
         self.update_mlp = nn.Sequential(
             nn.Linear(node_dim + hidden_dim, hidden_dim),
-            nn.BatchNorm1d(hidden_dim),
+            nn.LayerNorm(hidden_dim),
             nn.ReLU(),
             nn.Linear(hidden_dim, hidden_dim)
         )

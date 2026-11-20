@@ -1,6 +1,8 @@
 import os
 import sys
 import torch
+import torch.optim as optim
+import torch.nn as nn
 from torchmetrics.regression import MeanSquaredError, MeanAbsoluteError, R2Score
 
 current_file_path = os.path.abspath(__file__)
@@ -10,7 +12,7 @@ mldir = os.path.join(parent_directory, 'ml')
 classicaldir = os.path.join(parent_directory, 'classical')
 
 sys.path.insert(0, mldir)
-#from models import PlacerGNN
+from models import PlacerGNN
 sys.path.remove(mldir)
 
 sys.path.insert(0, classicaldir)
@@ -23,6 +25,35 @@ import build_train_test_sets
 from placergnn_dataprep import convert_to_dataset
 from routergnn_train import report_stats
 
+def train_model(model, loader, epoch, lr, name):
+    print("Training Config:",epoch,lr)
+
+    optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=0.01)
+
+    model.train()
+
+    for step in range(1, epoch):
+
+        total_loss = 0
+        for batch in loader:
+            optimizer.zero_grad()
+            out = model(x=batch.x,
+                        edge_index=batch.edge_index,
+                       )
+            pred = out[batch.u_nodes]
+            trg  = batch.y[batch.u_nodes]
+            loss = nn.MSELoss()(pred, trg)
+            total_loss += loss.item()
+
+            loss.backward()
+            optimizer.step()
+
+        if step % 10 == 0:
+            print(f"Epoch {step:03d} | Loss: {total_loss:.4f}")
+
+    model.eval()
+    test_model(model, loader, name=name)
+
 def test_model(model, loader, name=""):
     with torch.no_grad():
         for batch in loader:
@@ -31,20 +62,32 @@ def test_model(model, loader, name=""):
                         )
 
     print(name,"Accuracy:")
-    report_stats(pred.squeeze()[batch.node_index], batch.y[batch.node_index], verbose=True)
+    pred = pred.squeeze()
+    report_stats(pred[batch.u_nodes], batch.y[batch.u_nodes], verbose=True)
 
 
 def main():
+    coord_dim = 3
+    hidden_dim = 64
+    num_layers = 3
+
     graphs = tgraph.main(print_histo=False)
     print()
     train, validate, test = build_train_test_sets.main(graphs,
                                                        convert_to_dataset,
+                                                       k_hop=num_layers
                                                       )
     print()
 
-    model = None
+    model = PlacerGNN(coord_dim, hidden_dim, num_layers)
 
-    test_model(simulated_annealing, test, "Annealer Test")
+    train_model(model, train, 500, 0.01, "RouterGNN Train")
+
+    test_model(model, validate, "RouterGNN Validate")
+
+    test_model(model, test, "RouterGNN Test")
+
+    #test_model(simulated_annealing, test, "Annealer Test")
 
 if __name__ == "__main__":
     main()
