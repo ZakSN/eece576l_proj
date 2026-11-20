@@ -7,7 +7,6 @@ from torch_geometric.loader import DataLoader
 from torch_geometric.utils._subgraph import k_hop_subgraph
 
 import congestion_map
-from add_physical_edges import add_physical_edges
 from local_congestion_feature import extract_windows
 
 def compute_edge_attr(x, edge_index, write_image=False):
@@ -64,22 +63,13 @@ def compute_edge_attr(x, edge_index, write_image=False):
 
     return torch.cat(edge_attr, dim=-1), summed
 
-def compute_node_features(x, congestion_map):
+def compute_node_features(x, congestion_map, K):
     # congestion windows
-    K = 5
     if x.shape[1] > 2:
         f = extract_windows(congestion_map, x[:,:2].type(torch.int32), K)
     else:
         f = extract_windows(congestion_map, x.type(torch.int32), K)
     return torch.cat([x, f], dim=-1)
-    '''
-    # type_code to one_hot
-    if x.shape[1] > 2:
-        return torch.cat([x[:,:2],torch.nn.functional.one_hot(x[:,2].to(torch.int64),num_classes=5)],dim=-1)
-    else:
-        return x
-    '''
-
 
 def subsample_graph(k_hop, x, edge, edge_attr, edge_index):
     '''
@@ -122,19 +112,6 @@ def subsample_graph(k_hop, x, edge, edge_attr, edge_index):
 
     return new_x, new_edge, new_edge_attr, new_edge_index
 
-def add_physical_edges_w(x, edge_index, edge, horizon):
-    '''
-    Add edges between seed nodes and physicall adjacent, but eletrically unconnected
-    nodes
-    '''
-
-    if x.shape[1] > 2:
-        x = x[:,:2]
-
-    seed = torch.unique(edge.flatten())
-
-    return add_physical_edges(x, edge_index, seed, horizon)
-
 class GraphData(torch_geometric.data.Data):
     """
     Data object whose 'edge' attribute (target edges, one row per target edge,
@@ -153,8 +130,7 @@ class GraphData(torch_geometric.data.Data):
             return num_nodes
         return super().__inc__(key, value, *args, **kwargs)
 
-
-def convert_to_dataset(datalist, batch_size, shuffle, augment, k_hop, aug_frac=0.25):
+def convert_to_dataset(datalist, batch_size, shuffle, augment, K, k_hop, aug_frac=0.25):
     '''
     Pipeline of optimizations and transformations to apply to all graphs
     returns a DataLoader
@@ -176,11 +152,8 @@ def convert_to_dataset(datalist, batch_size, shuffle, augment, k_hop, aug_frac=0
             edge = datapoint.edge_index[:,datapoint.base_edges]
             y = datapoint.edge_weights[datapoint.base_edges]
 
-        # add connections:
-        #edge_index = add_physical_edges_w(x, edge_index, edge, k_hop)
-
         edge_attr, cmap = compute_edge_attr(x, edge_index, write_image=False)
-        x = compute_node_features(x, cmap)
+        x = compute_node_features(x, cmap, K)
 
         # subsample the graph
         x, edge, edge_attr, edge_index = subsample_graph(k_hop,
@@ -190,7 +163,6 @@ def convert_to_dataset(datalist, batch_size, shuffle, augment, k_hop, aug_frac=0
                                                          edge_index
                                                         )
 
-        #d = torch_geometric.data.Data(
         d = GraphData(
             x=x,
             edge=edge.T,
@@ -201,7 +173,7 @@ def convert_to_dataset(datalist, batch_size, shuffle, augment, k_hop, aug_frac=0
         dataset.append(d)
     return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle)
 
-def main(graphs, train=0.8, validate=0.1, test=0.1, augment=False, k_hop=None):
+def main(graphs, train=0.8, validate=0.1, test=0.1, augment=False, K=5, k_hop=None):
     full = train + validate + test
     if full != 1.0:
         raise ValueError(f"Bad Split: {train} + {validate} + {test} = {full}")
@@ -228,9 +200,9 @@ def main(graphs, train=0.8, validate=0.1, test=0.1, augment=False, k_hop=None):
     batch_size = int(len(train_list)/3)
     print("Batch Size:",batch_size)
 
-    train_set = convert_to_dataset(train_list, batch_size, True, augment, k_hop)
-    val_set   = convert_to_dataset(val_list, len(val_list), False, augment, k_hop)
-    test_set = convert_to_dataset(test_list, len(test_list), False, augment, k_hop)
+    train_set = convert_to_dataset(train_list, batch_size, True, augment, K, k_hop)
+    val_set   = convert_to_dataset(val_list, len(val_list), False, augment, K, k_hop)
+    test_set = convert_to_dataset(test_list, len(test_list), False, augment, K, k_hop)
 
     edge_count = lambda dataset: sum([len(y.y) for y in dataset])
     print()

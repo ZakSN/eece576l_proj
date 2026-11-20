@@ -85,13 +85,20 @@ def report_stats(pred, target, verbose=False):
 def main():
     hidden_dim = 32
     num_layers = 2
+    local_congestion_window = 5
 
     graphs = tgraph.main(print_histo=False)
     print()
-    train, validate, test = build_train_test_sets.main(graphs, augment=False, k_hop=num_layers)
+    train, validate, test = build_train_test_sets.main(graphs,
+                                                       augment=False,
+                                                       K=local_congestion_window,
+                                                       k_hop=num_layers)
     print()
 
-    model = RouterGNN(input_dim=28, edge_dim=9, hidden_dim=hidden_dim, num_layers=num_layers)
+    model = RouterGNN(input_dim=3 + local_congestion_window**2,
+                      edge_dim=9,
+                      hidden_dim=hidden_dim,
+                      num_layers=num_layers)
 
     train_model(model, train, 500, 0.001, "RouterGNN Train")
 
