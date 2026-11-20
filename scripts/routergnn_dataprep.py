@@ -11,7 +11,7 @@ def compute_edge_attr(x, edge_index, write_image=False):
     Compute edge attributes
     '''
     # XVU3P Arch. constants
-    MAX_X = 168
+    MAX_X = 107
     MAX_Y = 299
 
     edge_attr = []

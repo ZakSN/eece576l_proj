@@ -88,9 +88,11 @@ def propose_move(x, free_indices, max_x, max_y, occupied):
     new_occupied = occupied - {current_pos} | {new_pos}
     return idx, new_pos, new_occupied
 
-def simulated_annealing(x, edge_list, max_x, max_y, 
+def simulated_annealing(x, edge_index, max_x=107, max_y=199, 
                         initial_temp=100.0, cooling_rate=0.995, 
                         max_iterations=10000, verbose=False):
+    x = x[:,:2] # ignore type_codes
+    edge_list = edge_index
     # Diagnostic checks
     if verbose:
         print("=== Input Data Diagnostics ===")
