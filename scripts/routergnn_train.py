@@ -8,6 +8,7 @@ from torchmetrics.regression import MeanSquaredError, MeanAbsoluteError, R2Score
 
 import tgraph
 import build_train_test_sets
+from routergnn_dataprep import convert_to_dataset
 
 current_file_path = os.path.abspath(__file__)
 current_directory = os.path.dirname(current_file_path)
@@ -20,7 +21,6 @@ from models import RouterGNN
 sys.path.remove(mldir)
 
 sys.path.insert(0, classicaldir)
-from annealer import simulated_annealing
 from manhattan_estim import two_pin_manhattan_wl_pred
 sys.path.remove(classicaldir)
 
@@ -90,6 +90,7 @@ def main():
     graphs = tgraph.main(print_histo=False)
     print()
     train, validate, test = build_train_test_sets.main(graphs,
+                                                       convert_to_dataset,
                                                        augment=False,
                                                        K=local_congestion_window,
                                                        k_hop=num_layers)
