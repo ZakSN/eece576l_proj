@@ -49,3 +49,34 @@ class SimpleGNNLayer(MessagePassing):
         combined = torch.cat([x, aggr_out], dim=-1)
         return self.update_mlp(combined)
 
+class DownsampleCNN(nn.Module):
+    """Takes a [N, 1, H, W] tensor. First two downsampling stages are mean-pooling,
+    last two are conv layers. Final output has 1 channel."""
+
+    def __init__(self):
+        super().__init__()
+        # Mean pooling replacing the first two strided convs:
+        # stride-2 pooling twice = factor 4 total -> H/4 x W/4
+        self.pool = nn.AvgPool2d(kernel_size=4, stride=4)  # 107x299 -> 26x74
+        self.net = nn.Sequential(
+            nn.Conv2d(1, 32, kernel_size=3, stride=2, padding=1),  # 26x74 -> 13x37
+            nn.ReLU(),
+            nn.Conv2d(32, 1, kernel_size=3, stride=2, padding=1), # 13x37 -> 7x19
+        )
+
+    def forward(self, x):
+        # x: [N, 1, H, W]  (e.g. [N, 1, 107, 299])
+        x = self.pool(x)
+        return self.net(x)  # [N, 1, 7, 19]
+
+
+if __name__ == "__main__":
+    x = torch.randn(1, 107, 299, 1)          # your tensor, batched: [N, H, W, C]
+    x = x.permute(0, 3, 1, 2)               # -> [N, C, H, W] = [1, 1, 107, 299]
+
+    model = DownsampleCNN()
+    y = model(x)
+    y = y.permute(0, 2, 3, 1)               # -> [N, H', W', C'] = [1, 7, 19, 1]
+
+    print("input shape :", x.shape)         # [1, 1, 107, 299]
+    print("output shape:", y.shape)         # [1, 7, 19, 1]

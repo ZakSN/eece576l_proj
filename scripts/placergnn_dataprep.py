@@ -3,6 +3,9 @@ import torch_geometric
 from torch_geometric.loader import DataLoader
 from torch_geometric.utils._subgraph import k_hop_subgraph
 
+from routergnn_dataprep import compute_edge_attr
+from routergnn_dataprep import compute_node_features
+
 def subsample_graph(k_hop, x, edge_index, u_nodes):
     if k_hop == None:
         return x, edge_index, u_nodes
@@ -42,6 +45,12 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         u_nodes = datapoint.u_nodes
         y = datapoint.x
 
+        K = 5
+        edge_attr, cmap = compute_edge_attr(datapoint.x, edge_index)
+        windowed_x = compute_node_features(datapoint.x, cmap, K)
+
+        x = torch.cat([x, windowed_x[:,3:]], dim=-1)
+
         # subsample graph:
         x, edge_index, u_nodes = subsample_graph(k_hop, x, edge_index, u_nodes)
 
@@ -49,6 +58,7 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
             x=x,
             edge_index=edge_index,
             u_nodes=u_nodes,
+            cmap=cmap.unsqueeze(0),
             y=y
         )
         dataset.append(d)

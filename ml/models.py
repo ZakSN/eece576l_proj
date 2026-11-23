@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 from layers import SimpleGNNLayer
+from layers import DownsampleCNN
 
 class PlacerGNN(nn.Module):
     '''
@@ -9,27 +10,44 @@ class PlacerGNN(nn.Module):
     with the dummy co-ord (-1,-1). Goal is for the final node representation of
     the unplaced nodes to be the correct 2D co-ord.
     '''
-    def __init__(self, coord_dim, hidden_dim, num_layers):
+    def __init__(self, input_dim, hidden_dim, num_layers):
         super().__init__()
         self.layers = nn.ModuleList()
+
+        coord_dim = 3
+
         # stack of MPNNs
         # input and output node feature size must be coord dim
         if num_layers == 1:
-            self.layers.append(SimpleGNNLayer(coord_dim, 0, coord_dim))
+            self.layers.append(SimpleGNNLayer(input_dim, 0, hidden_dim))
         else:
-            self.layers.append(SimpleGNNLayer(coord_dim, 0, hidden_dim))
+            self.layers.append(SimpleGNNLayer(input_dim, 0, hidden_dim))
             for _ in range(num_layers - 2):
                 self.layers.append(SimpleGNNLayer(hidden_dim, 0, hidden_dim))
-            self.layers.append(SimpleGNNLayer(hidden_dim, 0, coord_dim))
+            self.layers.append(SimpleGNNLayer(hidden_dim, 0, hidden_dim))
 
-    def forward(self, x, edge_index):
+        self.cnn = DownsampleCNN()
+
+        self.rho = nn.Sequential(
+            nn.Linear(133 + hidden_dim, hidden_dim),
+            nn.LayerNorm(hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.LayerNorm(hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, coord_dim),
+        )
+
+    def forward(self, x, edge_index, cmap, batch):
         for i, layer in enumerate(self.layers):
             x = layer(x, edge_index)
-            if i < len(self.layers) - 1:  # apply ReLU to all but last layer
-                x = nn.functional.relu(x)
-            else:  # last layer: use Softplus for non-negative output
-                x = nn.functional.softplus(x)
-        return x
+            x = nn.functional.relu(x)
+        cmap = cmap.unsqueeze(1)
+        ds = self.cnn.forward(cmap)
+        ds = ds.flatten(start_dim=1)
+        ds = ds[batch]
+        pred = self.rho(torch.cat([ds, x], dim=-1))
+        return pred
 
 class RouterGNN(nn.Module):
     '''

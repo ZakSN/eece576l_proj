@@ -39,6 +39,8 @@ def train_model(model, loader, epoch, lr, name):
             optimizer.zero_grad()
             out = model(x=batch.x,
                         edge_index=batch.edge_index,
+                        cmap=batch.cmap,
+                        batch=batch.batch,
                        )
             pred = out[batch.u_nodes]
             trg  = batch.y[batch.u_nodes]
@@ -59,6 +61,8 @@ def test_model(model, loader, name=""):
         for batch in loader:
             pred = model(x=batch.x,
                          edge_index=batch.edge_index,
+                         cmap=batch.cmap,
+                         batch=batch.batch,
                         )
 
     print(name,"Accuracy:")
@@ -67,8 +71,8 @@ def test_model(model, loader, name=""):
 
 
 def main():
-    coord_dim = 3
-    hidden_dim = 64
+    coord_dim = 3 + 25
+    hidden_dim = 32
     num_layers = 3
 
     graphs = tgraph.main(print_histo=False)
