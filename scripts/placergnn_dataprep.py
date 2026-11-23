@@ -9,7 +9,7 @@ import congestion_map
 
 def subsample_graph(k_hop, x, edge_index, u_nodes):
     if k_hop == None:
-        return x, edge_index, u_nodes
+        return x, edge_index, u_nodes, None
 
     subset, new_edge_index, mapping, _ = k_hop_subgraph(
         node_idx=u_nodes,
@@ -22,7 +22,7 @@ def subsample_graph(k_hop, x, edge_index, u_nodes):
 
     new_u_nodes = mapping
 
-    return new_x, new_edge_index, new_u_nodes
+    return new_x, new_edge_index, new_u_nodes, subset
 
 class GraphData(torch_geometric.data.Data):
     def __inc__(self, key, value, *args, **kwargs):
@@ -54,12 +54,20 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         zeromask[datapoint.u_nodes,:] = torch.tensor([MAX_X,MAX_Y,0],dtype=torch.float)
         cmap = congestion_map.pointwise_congestion_map(zeromask, edge_index, MAX_X+1, MAX_Y+1)
         cmap = cmap[0:MAX_X,0:MAX_Y]
-        windowed_x = compute_node_features(datapoint.x, cmap, K)
+        # use the masked x (not datapoint.x) so that unplaced nodes' windows
+        # are NOT centered at their true (unknown) positions -- that would
+        # leak the target into the input and is unavailable at inference
+        windowed_x = compute_node_features(x, cmap, K)
 
         x = torch.cat([x, windowed_x[:,3:]], dim=-1)
 
         # subsample graph:
-        x, edge_index, u_nodes = subsample_graph(k_hop, x, edge_index, u_nodes)
+        x, edge_index, u_nodes, subset = subsample_graph(k_hop, x, edge_index, u_nodes)
+
+        # y must live in the same (subsampled) node space as x and u_nodes,
+        # otherwise batch.y[batch.u_nodes] indexes into the wrong rows
+        if subset is not None:
+            y = y[subset]
 
         d = GraphData(
             x=x,
