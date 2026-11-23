@@ -5,6 +5,7 @@ from torch_geometric.utils._subgraph import k_hop_subgraph
 
 from routergnn_dataprep import compute_edge_attr
 from routergnn_dataprep import compute_node_features
+import congestion_map
 
 def subsample_graph(k_hop, x, edge_index, u_nodes):
     if k_hop == None:
@@ -46,7 +47,13 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         y = datapoint.x
 
         K = 5
-        edge_attr, cmap = compute_edge_attr(datapoint.x, edge_index)
+
+        MAX_X = 107
+        MAX_Y = 299
+        zeromask = datapoint.x.clone()
+        zeromask[datapoint.u_nodes,:] = torch.tensor([MAX_X,MAX_Y,0],dtype=torch.float)
+        cmap = congestion_map.pointwise_congestion_map(zeromask, edge_index, MAX_X+1, MAX_Y+1)
+        cmap = cmap[0:MAX_X,0:MAX_Y]
         windowed_x = compute_node_features(datapoint.x, cmap, K)
 
         x = torch.cat([x, windowed_x[:,3:]], dim=-1)
