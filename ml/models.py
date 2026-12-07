@@ -10,9 +10,10 @@ class PlacerGNN(nn.Module):
     with the dummy co-ord (-1,-1). Goal is for the final node representation of
     the unplaced nodes to be the correct 2D co-ord.
     '''
-    def __init__(self, input_dim, hidden_dim, num_layers):
+    def __init__(self, input_dim, hidden_dim, num_layers, use_cnn=True):
         super().__init__()
         self.layers = nn.ModuleList()
+        self.use_cnn = use_cnn
 
         coord_dim = 3
 
@@ -26,10 +27,14 @@ class PlacerGNN(nn.Module):
                 self.layers.append(SimpleGNNLayer(hidden_dim, hidden_dim))
             self.layers.append(SimpleGNNLayer(hidden_dim, hidden_dim))
 
-        self.cnn = DownsampleCNN()
+        if use_cnn:
+            self.cnn = DownsampleCNN()
+            rho_in = 133 + hidden_dim
+        else:
+            rho_in = hidden_dim
 
         self.rho = nn.Sequential(
-            nn.Linear(133 + hidden_dim, hidden_dim),
+            nn.Linear(rho_in, hidden_dim),
             nn.LayerNorm(hidden_dim),
             nn.ReLU(),
             nn.Linear(hidden_dim, hidden_dim),
@@ -42,11 +47,14 @@ class PlacerGNN(nn.Module):
         for i, layer in enumerate(self.layers):
             x = layer(x, edge_index)
             x = nn.functional.relu(x)
-        cmap = cmap.unsqueeze(1)
-        ds = self.cnn.forward(cmap)
-        ds = ds.flatten(start_dim=1)
-        ds = ds[batch]
-        pred = self.rho(torch.cat([ds, x], dim=-1))
+        if self.use_cnn:
+            cmap = cmap.unsqueeze(1)
+            ds = self.cnn.forward(cmap)
+            ds = ds.flatten(start_dim=1)
+            ds = ds[batch]
+            pred = self.rho(torch.cat([ds, x], dim=-1))
+        else:
+            pred = self.rho(x)
         return pred
 
 class RouterGNN(nn.Module):
@@ -55,17 +63,22 @@ class RouterGNN(nn.Module):
     i.e. every node has a 2D co-ord associated with it
     goal is to predict edge weights
     '''
-    def __init__(self, input_dim, hidden_dim, num_layers=2):
+    def __init__(self, input_dim, hidden_dim, num_layers=2, use_window=True):
         super().__init__()
         self.layers = nn.ModuleList()
+        self.use_window = use_window
         # Stack of MPNNs
         self.layers.append(SimpleGNNLayer(3, hidden_dim))
         for _ in range(num_layers - 1):
             self.layers.append(SimpleGNNLayer(hidden_dim, hidden_dim))
 
         # Edge prediction
+        if use_window:
+            rho_in = 2*(input_dim - 3) + 2*hidden_dim
+        else:
+            rho_in = 2*hidden_dim
         self.rho = nn.Sequential(
-            nn.Linear(2*(input_dim - 3) + 2*hidden_dim, hidden_dim),
+            nn.Linear(rho_in, hidden_dim),
             nn.BatchNorm1d(hidden_dim),
             nn.ReLU(),
             nn.Linear(hidden_dim, hidden_dim),
@@ -78,10 +91,12 @@ class RouterGNN(nn.Module):
         x_i = x[edge[0]]
         x_j = x[edge[1]]
 
-        lcf_i = local_congestion_features[edge[0]]
-        lcf_j = local_congestion_features[edge[1]]
-
-        return self.rho(torch.cat([lcf_i, lcf_j, x_i, x_j], dim=-1))
+        if self.use_window:
+            lcf_i = local_congestion_features[edge[0]]
+            lcf_j = local_congestion_features[edge[1]]
+            return self.rho(torch.cat([lcf_i, lcf_j, x_i, x_j], dim=-1))
+        else:
+            return self.rho(torch.cat([x_i, x_j], dim=-1))
 
     def forward(self, x, edge_index, edge):
         # Pass through GNN layers
@@ -90,5 +105,5 @@ class RouterGNN(nn.Module):
         for layer in self.layers:
             x = layer(x, edge_index)
             x = torch.relu(x)
-        wl = self.edge_predictor(x, local_congestion_features, edge)
+        wl = self.edge_predictor(local_congestion_features, x, edge)
         return wl
