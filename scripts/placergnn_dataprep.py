@@ -3,8 +3,7 @@ import torch_geometric
 from torch_geometric.loader import DataLoader
 from torch_geometric.utils._subgraph import k_hop_subgraph
 
-from routergnn_dataprep import compute_edge_attr
-from routergnn_dataprep import compute_node_features
+from routergnn_dataprep import compute_cmap
 import congestion_map
 
 def subsample_graph(k_hop, x, edge_index, u_nodes):
@@ -46,20 +45,12 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         u_nodes = datapoint.u_nodes
         y = datapoint.x
 
-        K = 5
-
         MAX_X = 107
         MAX_Y = 299
         zeromask = datapoint.x.clone()
         zeromask[datapoint.u_nodes,:] = torch.tensor([MAX_X,MAX_Y,0],dtype=torch.float)
         cmap = congestion_map.pointwise_congestion_map(zeromask, edge_index, MAX_X+1, MAX_Y+1)
         cmap = cmap[0:MAX_X,0:MAX_Y]
-        # use the masked x (not datapoint.x) so that unplaced nodes' windows
-        # are NOT centered at their true (unknown) positions -- that would
-        # leak the target into the input and is unavailable at inference
-        windowed_x = compute_node_features(x, cmap, K)
-
-        x = torch.cat([x, windowed_x[:,3:]], dim=-1)
 
         # subsample graph:
         x, edge_index, u_nodes, subset = subsample_graph(k_hop, x, edge_index, u_nodes)
