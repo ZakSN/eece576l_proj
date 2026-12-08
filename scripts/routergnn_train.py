@@ -40,7 +40,8 @@ def train_model(model, loader, epoch, lr, name):
                         edge_index=batch.edge_index,
                         edge=batch.edge.T
                        )
-            loss = nn.MSELoss()(out.squeeze(), batch.y)
+            per_edge = nn.MSELoss(reduction='none')(out.squeeze(), batch.y)
+            loss = (per_edge * batch.weight).sum() / batch.num_graphs
             total_loss += loss.item()
 
             loss.backward()

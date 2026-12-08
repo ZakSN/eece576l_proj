@@ -64,7 +64,7 @@ def build_loaders(train_graphs, val_graphs, test_graphs, kind, window):
         kw = dict(k_hop=K_HOP_PLACER)
     else:
         conv = routergnn_dataprep.convert_to_dataset
-        kw = dict(augment=False, K=window, k_hop=K_HOP_ROUTER)
+        kw = dict(augment=False, K=window, k_hop=K_HOP_ROUTER, max_edges=10)
     return (conv(train_graphs, batch_size, shuffle=True, **kw),
             conv(val_graphs, batch_size, shuffle=False, **kw),
             conv(test_graphs, batch_size, shuffle=False, **kw))
@@ -81,11 +81,12 @@ def train_model(model, loader, kind, epochs, lr):
                             cmap=batch.cmap, batch=batch.batch)
                 pred = out[batch.u_nodes]
                 trg = batch.y[batch.u_nodes]
+                loss = nn.MSELoss()(pred, trg)
             else:
                 out = model(x=batch.x, edge_index=batch.edge_index, edge=batch.edge.T)
-                pred = out.squeeze()
-                trg = batch.y
-            nn.MSELoss()(pred, trg).backward()
+                per_edge = nn.MSELoss(reduction='none')(out.squeeze(), batch.y)
+                loss = (per_edge * batch.weight).sum() / batch.num_graphs
+            loss.backward()
             optimizer.step()
     model.eval()
 

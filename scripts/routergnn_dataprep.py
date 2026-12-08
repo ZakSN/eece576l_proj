@@ -89,10 +89,11 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
     Pipeline of optimizations and transformations to apply to all graphs
     returns a DataLoader
     '''
-    augment  = kwargs.get('augment', False)
-    K        = kwargs.get('K', 5)
-    k_hop    = kwargs.get('k_hop', None)
-    aug_frac = kwargs.get('aug_frac', 0.25)
+    augment   = kwargs.get('augment', False)
+    K         = kwargs.get('K', 5)
+    k_hop     = kwargs.get('k_hop', None)
+    aug_frac  = kwargs.get('aug_frac', 0.25)
+    max_edges = kwargs.get('max_edges', 10)
     dataset = []
     for datapoint_idx, datapoint in enumerate(datalist):
         completion = str(int((datapoint_idx/len(datalist))*100))+'%'
@@ -109,23 +110,29 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
             edge = datapoint.edge_index[:,datapoint.base_edges]
             y = datapoint.edge_weights[datapoint.base_edges]
 
+        # compute features once for the full graph
         cmap = compute_cmap(x, edge_index)
-        x = compute_node_features(x, cmap, K)
+        x_feat = compute_node_features(x, cmap, K)
 
-        # subsample the graph
-        x, edge, edge_index = subsample_graph(k_hop,
-                                              x,
-                                              edge,
-                                              edge_index
-                                             )
+        # shuffle then split target edges into chunks of max_edges so that
+        # all edges are used and large graphs produce multiple training examples
+        perm = torch.randperm(y.shape[0])
+        edge_chunks = edge[:, perm].split(max_edges, dim=1)
+        y_chunks    = y[perm].split(max_edges)
 
-        d = GraphData(
-            x=x,
-            edge=edge.T,
-            edge_index=edge_index,
-            y=y
-        )
-        dataset.append(d)
+        for edge_chunk, y_chunk in zip(edge_chunks, y_chunks):
+            x_c, edge_c, edge_index_c = subsample_graph(k_hop, x_feat,
+                                                         edge_chunk, edge_index)
+            n = y_chunk.shape[0]
+            weight = torch.full((n,), 1.0 / max(n, 1))
+            d = GraphData(
+                x=x_c,
+                edge=edge_c.T,
+                edge_index=edge_index_c,
+                y=y_chunk,
+                weight=weight,
+            )
+            dataset.append(d)
     print()
     return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle)
 

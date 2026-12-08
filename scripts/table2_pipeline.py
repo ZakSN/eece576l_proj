@@ -132,7 +132,8 @@ def train_router(model, loader, optimizer, epochs):
             optimizer.zero_grad()
             out = model(x=batch.x, edge_index=batch.edge_index,
                         edge=batch.edge.T)
-            loss = nn.MSELoss()(out.squeeze(), batch.y)
+            per_edge = nn.MSELoss(reduction='none')(out.squeeze(), batch.y)
+            loss = (per_edge * batch.weight).sum() / batch.num_graphs
             loss.backward()
             optimizer.step()
             total_loss += loss.item()
@@ -314,7 +315,8 @@ def main():
     router_loader = router_convert(train, max(1, len(train) // 3), True,
                                    augment=False,
                                    K=LOCAL_CONGESTION_WINDOW,
-                                   k_hop=K_HOP_ROUTER)
+                                   k_hop=K_HOP_ROUTER,
+                                   max_edges=10)
     router = RouterGNN(input_dim=2 + LOCAL_CONGESTION_WINDOW**2,
                        hidden_dim=args.hidden_dim, num_layers=K_HOP_ROUTER)
     router_optimizer = optim.Adam(router.parameters(), lr=0.001, weight_decay=0.01)
