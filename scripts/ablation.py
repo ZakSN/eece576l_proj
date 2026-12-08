@@ -81,7 +81,8 @@ def train_model(model, loader, kind, epochs, lr):
                             cmap=batch.cmap, batch=batch.batch)
                 pred = out[batch.u_nodes]
                 trg = batch.y[batch.u_nodes]
-                loss = nn.MSELoss()(pred, trg)
+                per_node = nn.MSELoss(reduction='none')(pred, trg).mean(dim=-1)
+                loss = (per_node * batch.u_node_weight).sum() / batch.num_graphs
             else:
                 out = model(x=batch.x, edge_index=batch.edge_index, edge=batch.edge.T)
                 per_edge = nn.MSELoss(reduction='none')(out.squeeze(), batch.y)

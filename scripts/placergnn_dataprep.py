@@ -66,10 +66,13 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         if subset is not None:
             y = y[subset]
 
+        n_unplaced = u_nodes.shape[0]
+        u_node_weight = torch.full((n_unplaced,), 1.0 / max(n_unplaced, 1))
         d = GraphData(
             x=x,
             edge_index=edge_index,
             u_nodes=u_nodes,
+            u_node_weight=u_node_weight,
             cmap=cmap.unsqueeze(0),
             y=y
         )

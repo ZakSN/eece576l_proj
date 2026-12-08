@@ -44,7 +44,8 @@ def train_model(model, loader, epoch, lr, name):
                        )
             pred = out[batch.u_nodes]
             trg  = batch.y[batch.u_nodes]
-            loss = nn.MSELoss()(pred, trg)
+            per_node = nn.MSELoss(reduction='none')(pred, trg).mean(dim=-1)
+            loss = (per_node * batch.u_node_weight).sum() / batch.num_graphs
             total_loss += loss.item()
 
             loss.backward()

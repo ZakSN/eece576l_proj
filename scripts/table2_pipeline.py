@@ -116,7 +116,10 @@ def train_placer(model, loader, optimizer, epochs):
             optimizer.zero_grad()
             out = model(x=batch.x, edge_index=batch.edge_index,
                         cmap=batch.cmap, batch=batch.batch)
-            loss = nn.MSELoss()(out[batch.u_nodes], batch.y[batch.u_nodes])
+            pred = out[batch.u_nodes]
+            trg  = batch.y[batch.u_nodes]
+            per_node = nn.MSELoss(reduction='none')(pred, trg).mean(dim=-1)
+            loss = (per_node * batch.u_node_weight).sum() / batch.num_graphs
             loss.backward()
             optimizer.step()
             total_loss += loss.item()
