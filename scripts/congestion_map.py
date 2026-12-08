@@ -117,6 +117,36 @@ def rectangle_congestion_map(
 
     return congestion_map
 
+def compute_rectangle_sums(congestion_map, x_src, x_trg):
+    """
+    Compute the sum of congestion values over rectangular regions.
+
+    Args:
+       congestion_map: Tensor of shape [MAX_X, MAX_Y]
+       x_src: Tensor of shape [N, 2] containing source coordinates [x1, y1]
+       x_trg: Tensor of shape [N, 2] containing target coordinates [x2, y2]
+
+    Returns:
+       congestion: Tensor of shape [N, 1] with sum for each rectangle
+    """
+    device = congestion_map.device
+
+    x1 = torch.min(x_src[:, 0], x_trg[:, 0]).long()
+    y1 = torch.min(x_src[:, 1], x_trg[:, 1]).long()
+    x2 = torch.max(x_src[:, 0], x_trg[:, 0]).long()
+    y2 = torch.max(x_src[:, 1], x_trg[:, 1]).long()
+
+    MAX_X, MAX_Y = congestion_map.shape
+    integral = torch.zeros(MAX_X + 1, MAX_Y + 1, device=device)
+    integral[1:, 1:] = congestion_map.cumsum(dim=0).cumsum(dim=1)
+
+    region_sum = (integral[x2 + 1, y2 + 1] -
+                  integral[x1,     y2 + 1] -
+                  integral[x2 + 1, y1    ] +
+                  integral[x1,     y1     ])
+
+    return region_sum.unsqueeze(1)
+
 def save_congestion_map(congestion_map, name):
     # Move to CPU for image processing
     cong_np = congestion_map.cpu().numpy()

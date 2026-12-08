@@ -82,7 +82,9 @@ def train_model(model, loader, kind, epochs, lr):
                 pred = out[batch.u_nodes]
                 trg = batch.y[batch.u_nodes]
             else:
-                out = model(x=batch.x, edge_index=batch.edge_index, edge=batch.edge.T)
+                edge_attr = getattr(batch, 'edge_attr', None)
+                out = model(x=batch.x, edge_index=batch.edge_index,
+                            edge=batch.edge.T, edge_attr=edge_attr)
                 pred = out.squeeze()
                 trg = batch.y
             nn.MSELoss()(pred, trg).backward()
@@ -101,7 +103,9 @@ def evaluate(model, loader, kind):
                 p = out[batch.u_nodes]
                 t = batch.y[batch.u_nodes]
             else:
-                out = model(x=batch.x, edge_index=batch.edge_index, edge=batch.edge.T)
+                edge_attr = getattr(batch, 'edge_attr', None)
+                out = model(x=batch.x, edge_index=batch.edge_index,
+                            edge=batch.edge.T, edge_attr=edge_attr)
                 p = out.squeeze()
                 t = batch.y
             preds.append(p)
@@ -121,19 +125,28 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
         train_graphs, val_graphs, test_graphs, kind, window)
 
     if kind == 'placer':
+        # (label, use_cnn)
         configs = [('Baseline (with CNN)', True), ('Ablated (no CNN)', False)]
-        model_cls = lambda u: PlacerGNN(2, hidden_dim, K_HOP_PLACER, use_cnn=u)
+        def make_model(cfg):
+            return PlacerGNN(2, hidden_dim, K_HOP_PLACER, use_cnn=cfg[1])
         lr = PLACER_LR
     else:
-        configs = [('Baseline (with windows)', True), ('Ablated (no windows)', False)]
-        model_cls = lambda u: RouterGNN(2 + window**2, hidden_dim,
-                                        K_HOP_ROUTER, use_window=u)
+        # (label, use_window, edge_dim)
+        configs = [
+            ('Full (windows + edges)', True,  3),
+            ('No local windows',       False, 3),
+            ('No edge features',       True,  0),
+        ]
+        def make_model(cfg):
+            return RouterGNN(2 + window**2, hidden_dim,
+                             K_HOP_ROUTER, use_window=cfg[1], edge_dim=cfg[2])
         lr = ROUTER_LR
 
     results = []
-    for name, use_variant in configs:
+    for cfg in configs:
+        name = cfg[0]
         torch.manual_seed(seed)
-        model = model_cls(use_variant)
+        model = make_model(cfg)
         n_params = count_params(model)
         train_model(model, train_loader, kind, epochs, lr)
         val_m = evaluate(model, val_loader, kind)

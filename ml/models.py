@@ -63,14 +63,15 @@ class RouterGNN(nn.Module):
     i.e. every node has a 2D co-ord associated with it
     goal is to predict edge weights
     '''
-    def __init__(self, input_dim, hidden_dim, num_layers=2, use_window=True):
+    def __init__(self, input_dim, hidden_dim, num_layers=2, use_window=True, edge_dim=3):
         super().__init__()
         self.layers = nn.ModuleList()
         self.use_window = use_window
+        self.edge_dim = edge_dim
         # Stack of MPNNs
-        self.layers.append(SimpleGNNLayer(2, hidden_dim))
+        self.layers.append(SimpleGNNLayer(2, hidden_dim, edge_dim=edge_dim))
         for _ in range(num_layers - 1):
-            self.layers.append(SimpleGNNLayer(hidden_dim, hidden_dim))
+            self.layers.append(SimpleGNNLayer(hidden_dim, hidden_dim, edge_dim=edge_dim))
 
         # Edge prediction
         if use_window:
@@ -98,12 +99,12 @@ class RouterGNN(nn.Module):
         else:
             return self.rho(torch.cat([x_i, x_j], dim=-1))
 
-    def forward(self, x, edge_index, edge):
+    def forward(self, x, edge_index, edge, edge_attr=None):
         # Pass through GNN layers
         local_congestion_features = x[:,2:]
         x = x[:,:2]
         for layer in self.layers:
-            x = layer(x, edge_index)
+            x = layer(x, edge_index, edge_attr)
             x = torch.relu(x)
         wl = self.edge_predictor(local_congestion_features, x, edge)
         return wl

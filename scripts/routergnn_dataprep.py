@@ -18,6 +18,24 @@ def compute_cmap(x, edge_index):
     rectangle = congestion_map.rectangle_congestion_map(x, edge_index, MAX_X, MAX_Y)
     return pointwise + rectangle
 
+def compute_edge_attr(x, edge_index, cmap):
+    '''
+    Compute per-edge features:
+      - rectangle congestion sum (1D)
+      - Manhattan distance dx, dy (2D)
+    Returns tensor of shape (E, 3).
+    The IO/URAM discontinuity indicators from the original code have been
+    dropped: they were tile-space constants that are invalid in site space.
+    '''
+    x_coords = x[:, :2]
+    x_src = x_coords[edge_index[0]]
+    x_trg = x_coords[edge_index[1]]
+
+    rectangle_sums = congestion_map.compute_rectangle_sums(cmap, x_src, x_trg)
+    manhattan = torch.abs(x_trg - x_src)
+
+    return torch.cat([rectangle_sums, manhattan], dim=-1)  # (E, 3)
+
 def compute_node_features(x, congestion_map, K):
     # congestion windows
     if x.shape[1] > 2:
@@ -26,12 +44,12 @@ def compute_node_features(x, congestion_map, K):
         f = extract_windows(congestion_map, x.type(torch.int32), K)
     return torch.cat([x, f], dim=-1)
 
-def subsample_graph(k_hop, x, edge, edge_index):
+def subsample_graph(k_hop, x, edge, edge_index, edge_attr=None):
     '''
     Compute the subgraph reachable from edge in k hops
     '''
     if k_hop == None:
-        return x, edge, edge_index
+        return x, edge, edge_index, edge_attr
 
     # Nodes to expand from
     seed = torch.unique(edge.flatten())
@@ -46,6 +64,9 @@ def subsample_graph(k_hop, x, edge, edge_index):
 
     # subsample nodes
     new_x = x[subset]
+
+    # subsample edge attributes
+    new_edge_attr = edge_attr[edge_mask] if edge_attr is not None else None
 
     # use the node mapping transform node labels in edges
     # XXX: probably not the best way to write this...
@@ -63,7 +84,7 @@ def subsample_graph(k_hop, x, edge, edge_index):
     subset_max_node = len(x)
     assert (new_edge >=0 ).all() and (new_edge <= subset_max_node).all(), "new_edge must be in range [0,{subset_max_node}], but got [{edge.min().item()},{edge.max.item()}]"
 
-    return new_x, new_edge, new_edge_index
+    return new_x, new_edge, new_edge_index, new_edge_attr
 
 class GraphData(torch_geometric.data.Data):
     """
@@ -109,19 +130,21 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
             y = datapoint.edge_weights[datapoint.base_edges]
 
         cmap = compute_cmap(x, edge_index)
+        edge_attr = compute_edge_attr(x, edge_index, cmap)
         x = compute_node_features(x, cmap, K)
 
         # subsample the graph
-        x, edge, edge_index = subsample_graph(k_hop,
-                                              x,
-                                              edge,
-                                              edge_index
-                                             )
+        x, edge, edge_index, edge_attr = subsample_graph(k_hop,
+                                                          x,
+                                                          edge,
+                                                          edge_index,
+                                                          edge_attr)
 
         d = GraphData(
             x=x,
             edge=edge.T,
             edge_index=edge_index,
+            edge_attr=edge_attr,
             y=y
         )
         dataset.append(d)

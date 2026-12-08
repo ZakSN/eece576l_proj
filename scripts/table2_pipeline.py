@@ -41,7 +41,7 @@ import congestion_map
 from models import PlacerGNN, RouterGNN
 from placergnn_dataprep import convert_to_dataset as placer_convert
 from routergnn_dataprep import convert_to_dataset as router_convert
-from routergnn_dataprep import compute_cmap, compute_node_features
+from routergnn_dataprep import compute_cmap, compute_node_features, compute_edge_attr
 
 # XVU3P architecture constants (site grid: 169 columns x 300 rows)
 MAX_X = 168
@@ -131,7 +131,7 @@ def train_router(model, loader, optimizer, epochs):
         for batch in loader:
             optimizer.zero_grad()
             out = model(x=batch.x, edge_index=batch.edge_index,
-                        edge=batch.edge.T)
+                        edge=batch.edge.T, edge_attr=batch.edge_attr)
             loss = nn.MSELoss()(out.squeeze(), batch.y)
             loss.backward()
             optimizer.step()
@@ -187,9 +187,11 @@ def evaluate_backtoback(placer, router, graphs):
         # (base_edges are the edge indices matching u_edges)
         cmap_router = compute_cmap(x_completed, T.edge_index)
         x_r = compute_node_features(x_completed, cmap_router, LOCAL_CONGESTION_WINDOW)
+        edge_attr_r = compute_edge_attr(x_completed, T.edge_index, cmap_router)
 
         target_edge_index = T.edge_index[:, T.base_edges]
-        wl = router(x=x_r, edge_index=T.edge_index, edge=target_edge_index)
+        wl = router(x=x_r, edge_index=T.edge_index, edge=target_edge_index,
+                    edge_attr=edge_attr_r)
 
         # --- Build the completed timing graph with networkx ---
         # Start from the true weights of all edges, then overwrite the

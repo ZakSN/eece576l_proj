@@ -38,7 +38,8 @@ def train_model(model, loader, epoch, lr, name):
             optimizer.zero_grad()
             out = model(x=batch.x,
                         edge_index=batch.edge_index,
-                        edge=batch.edge.T
+                        edge=batch.edge.T,
+                        edge_attr=batch.edge_attr,
                        )
             loss = nn.MSELoss()(out.squeeze(), batch.y)
             total_loss += loss.item()
@@ -58,9 +59,11 @@ def test_model(model, loader, name=""):
     preds, tgts = [], []
     with torch.no_grad():
         for batch in loader:
+            edge_attr = getattr(batch, 'edge_attr', None)
             pred = model(x=batch.x,
                          edge_index=batch.edge_index,
-                         edge=batch.edge.T
+                         edge=batch.edge.T,
+                         edge_attr=edge_attr,
                         )
             preds.append(pred.squeeze())
             tgts.append(batch.y)

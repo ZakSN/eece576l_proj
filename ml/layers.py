@@ -9,17 +9,18 @@ class SimpleGNNLayer(MessagePassing):
     Based on Code from Qwen-Coder-Next
     """
 
-    def __init__(self, node_dim, hidden_dim):
+    def __init__(self, node_dim, hidden_dim, edge_dim=0):
         """
         Args:
             node_dim (int): dimension of node feature vectors x_i
             hidden_dim (int): internal dimension used in MLPs U and M
+            edge_dim (int): dimension of edge feature vectors e_{i,j} (0 = no edge features)
         """
         super().__init__(aggr='add')
 
         # Message Function
         self.message_mlp = nn.Sequential(
-            nn.Linear(2 * node_dim, hidden_dim),
+            nn.Linear(2 * node_dim + edge_dim, hidden_dim),
             nn.LayerNorm(hidden_dim),
             nn.ReLU(),
             nn.Linear(hidden_dim, hidden_dim)
@@ -33,12 +34,15 @@ class SimpleGNNLayer(MessagePassing):
             nn.Linear(hidden_dim, hidden_dim)
         )
 
-    def forward(self, x, edge_index):
-        return self.propagate(edge_index, x=x)
+    def forward(self, x, edge_index, edge_attr=None):
+        return self.propagate(edge_index, x=x, edge_attr=edge_attr)
 
-    def message(self, x_i, x_j):
+    def message(self, x_i, x_j, edge_attr=None):
         # PyG automatically infers x_i, x_j
-        msg_input = torch.cat([x_i, x_j], dim=-1)
+        if edge_attr is not None:
+            msg_input = torch.cat([x_i, x_j, edge_attr], dim=-1)
+        else:
+            msg_input = torch.cat([x_i, x_j], dim=-1)
         return self.message_mlp(msg_input)
 
     def update(self, aggr_out, x):
