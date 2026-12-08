@@ -57,6 +57,8 @@ def train_model(model, loader, epoch, lr, name):
     test_model(model, loader, name=name)
 
 def test_model(model, loader, name=""):
+    model.eval()
+    preds, tgts = [], []
     with torch.no_grad():
         for batch in loader:
             pred = model(x=batch.x,
@@ -64,10 +66,12 @@ def test_model(model, loader, name=""):
                          cmap=batch.cmap,
                          batch=batch.batch,
                         )
-
+            preds.append(pred[batch.u_nodes])
+            tgts.append(batch.y[batch.u_nodes])
+    pred = torch.cat(preds)
+    tgt  = torch.cat(tgts)
     print(name,"Accuracy:")
-    pred = pred.squeeze()
-    report_stats(pred[batch.u_nodes], batch.y[batch.u_nodes], verbose=True)
+    report_stats(pred, tgt, verbose=True)
 
 
 def main():

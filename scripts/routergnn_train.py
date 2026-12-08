@@ -53,21 +53,29 @@ def train_model(model, loader, epoch, lr, name):
     test_model(model, loader, name=name)
 
 def test_model(model, loader, name=""):
+    if hasattr(model, 'eval'):
+        model.eval()
+    preds, tgts = [], []
     with torch.no_grad():
         for batch in loader:
             pred = model(x=batch.x,
                          edge_index=batch.edge_index,
                          edge=batch.edge.T
                         )
-
+            preds.append(pred.squeeze())
+            tgts.append(batch.y)
+    pred = torch.cat(preds)
+    tgt  = torch.cat(tgts)
     print(name,"Accuracy:")
-    report_stats(pred.squeeze(), batch.y, verbose=True)
+    report_stats(pred, tgt, verbose=True)
 
 def report_stats(pred, target, verbose=False):
-        mse = MeanSquaredError()(pred, target)
-        rmse = torch.sqrt(MeanSquaredError()(pred, target))
-        mae = MeanAbsoluteError()(pred, target)
-        r2 = R2Score()(pred, target)
+        flat_pred   = pred.flatten()
+        flat_target = target.flatten()
+        mse  = MeanSquaredError()(flat_pred, flat_target)
+        rmse = torch.sqrt(mse)
+        mae  = MeanAbsoluteError()(flat_pred, flat_target)
+        r2   = R2Score()(flat_pred, flat_target)
 
         print(f"MSE: {mse:.4f}")
         print(f"RMSE: {rmse:.4f}")

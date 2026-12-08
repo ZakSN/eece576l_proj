@@ -91,6 +91,7 @@ def train_model(model, loader, kind, epochs, lr):
 
 
 def evaluate(model, loader, kind):
+    model.eval()
     preds, tgts = [], []
     with torch.no_grad():
         for batch in loader:
