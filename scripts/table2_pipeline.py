@@ -321,7 +321,7 @@ def main():
                                    augment=False,
                                    K=LOCAL_CONGESTION_WINDOW,
                                    k_hop=K_HOP_ROUTER,
-                                   max_edges=10)
+                                   max_edges=100)
     router = RouterGNN(input_dim=2 + LOCAL_CONGESTION_WINDOW**2,
                        hidden_dim=args.hidden_dim, num_layers=K_HOP_ROUTER)
     router_optimizer = optim.Adam(router.parameters(), lr=0.001, weight_decay=0.01)

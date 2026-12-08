@@ -64,7 +64,7 @@ def build_loaders(train_graphs, val_graphs, test_graphs, kind, window):
         kw = dict(k_hop=K_HOP_PLACER)
     else:
         conv = routergnn_dataprep.convert_to_dataset
-        kw = dict(augment=False, K=window, k_hop=K_HOP_ROUTER, max_edges=10)
+        kw = dict(augment=False, K=window, k_hop=K_HOP_ROUTER, max_edges=100)
     return (conv(train_graphs, batch_size, shuffle=True, **kw),
             conv(val_graphs, batch_size, shuffle=False, **kw),
             conv(test_graphs, batch_size, shuffle=False, **kw))

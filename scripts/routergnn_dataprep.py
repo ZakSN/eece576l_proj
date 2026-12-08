@@ -93,7 +93,7 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
     K         = kwargs.get('K', 5)
     k_hop     = kwargs.get('k_hop', None)
     aug_frac  = kwargs.get('aug_frac', 0.25)
-    max_edges = kwargs.get('max_edges', 10)
+    max_edges = kwargs.get('max_edges', 100)
     dataset = []
     for datapoint_idx, datapoint in enumerate(datalist):
         completion = str(int((datapoint_idx/len(datalist))*100))+'%'
