@@ -151,6 +151,8 @@ def evaluate_backtoback(placer, router, graphs):
     Returns a list of dicts with one entry per evaluable graph:
         family, true_lp, pred_lp, pred_lp_has_pred_edges
     """
+    placer.eval()
+    router.eval()
     results = []
     n_skipped = 0
 

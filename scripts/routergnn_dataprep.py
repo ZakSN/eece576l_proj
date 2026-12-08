@@ -114,6 +114,26 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         cmap = compute_cmap(x, edge_index)
         x_feat = compute_node_features(x, cmap, K)
 
+        # compute k-hop subgraph once around ALL target edges, then reuse
+        # it for every chunk (avoids one graph traversal per chunk)
+        if k_hop is not None:
+            seed = torch.unique(edge)
+            subset, edge_index_c, _, _ = k_hop_subgraph(
+                node_idx=seed,
+                num_hops=k_hop,
+                edge_index=edge_index,
+                relabel_nodes=True,
+            )
+            x_c = x_feat[subset]
+            # build a lookup from original node index -> subgraph index
+            orig_to_new = torch.full((edge_index.max().item() + 1,), -1,
+                                     dtype=torch.long)
+            orig_to_new[subset] = torch.arange(len(subset), dtype=torch.long)
+        else:
+            x_c = x_feat
+            edge_index_c = edge_index
+            orig_to_new = None
+
         # shuffle then split target edges into chunks of max_edges so that
         # all edges are used and large graphs produce multiple training examples
         perm = torch.randperm(y.shape[0])
@@ -121,8 +141,8 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         y_chunks    = y[perm].split(max_edges)
 
         for edge_chunk, y_chunk in zip(edge_chunks, y_chunks):
-            x_c, edge_c, edge_index_c = subsample_graph(k_hop, x_feat,
-                                                         edge_chunk, edge_index)
+            # remap target edge node indices into the subgraph's index space
+            edge_c = orig_to_new[edge_chunk] if orig_to_new is not None else edge_chunk
             n = y_chunk.shape[0]
             weight = torch.full((n,), 1.0 / max(n, 1))
             d = GraphData(
