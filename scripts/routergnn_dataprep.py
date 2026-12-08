@@ -10,8 +10,8 @@ def compute_cmap(x, edge_index):
     '''
     Compute the summed congestion map used for global and local features
     '''
-    # XVU3P Arch. constants
-    MAX_X = 107
+    # XVU3P Arch. constants (site grid: 169 columns x 300 rows)
+    MAX_X = 168
     MAX_Y = 299
 
     pointwise = congestion_map.pointwise_congestion_map(x, edge_index, MAX_X, MAX_Y)

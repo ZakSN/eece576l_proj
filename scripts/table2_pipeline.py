@@ -43,8 +43,8 @@ from placergnn_dataprep import convert_to_dataset as placer_convert
 from routergnn_dataprep import convert_to_dataset as router_convert
 from routergnn_dataprep import compute_cmap, compute_node_features
 
-# XVU3P architecture constants
-MAX_X = 107
+# XVU3P architecture constants (site grid: 169 columns x 300 rows)
+MAX_X = 168
 MAX_Y = 299
 
 LOCAL_CONGESTION_WINDOW = 5
@@ -155,19 +155,19 @@ def evaluate_backtoback(placer, router, graphs):
             n_skipped += 1
             continue
 
-        x_true = T.x                                    # true coords [N, 3]
+        x_true = T.x                                    # true coords [N, 2]
         N = x_true.shape[0]
 
         # --- Stage 1: PlacerGNN predicts coords of unplaced nodes ---
         # Replicate the training-time input representation: mask unplaced
-        # nodes to (-1,-1,-1) and build the congestion map with unplaced
+        # nodes to (-1,-1) and build the congestion map with unplaced
         # nodes parked outside the valid coordinate range so their windows
         # cannot leak the target.
         x_in = x_true.clone()
-        x_in[T.u_nodes, :] = torch.tensor([-1.0, -1.0, -1.0])
+        x_in[T.u_nodes, :] = torch.tensor([-1.0, -1.0])
 
         zeromask = x_true.clone()
-        zeromask[T.u_nodes, :] = torch.tensor([MAX_X, MAX_Y, 0], dtype=torch.float)
+        zeromask[T.u_nodes, :] = torch.tensor([MAX_X, MAX_Y], dtype=torch.float)
         cmap = congestion_map.pointwise_congestion_map(zeromask, T.edge_index,
                                                         MAX_X + 1, MAX_Y + 1)
         cmap = cmap[0:MAX_X, 0:MAX_Y]
@@ -175,7 +175,7 @@ def evaluate_backtoback(placer, router, graphs):
         pred_coords = placer(x=x_in, edge_index=T.edge_index,
                              cmap=cmap.unsqueeze(0),
                              batch=torch.zeros(N, dtype=torch.long))
-        pred_coords = pred_coords[T.u_nodes]            # [U, 3]
+        pred_coords = pred_coords[T.u_nodes]            # [U, 2]
 
         # --- Substitute predicted coords into the graph ---
         x_completed = x_true.clone()
@@ -300,7 +300,7 @@ def main():
     # --- Stage 1: train PlacerGNN ---
     print("\n=== Training PlacerGNN (stage 1) ===")
     placer_loader = placer_convert(train, max(1, len(train) // 3), True, k_hop=K_HOP_PLACER)
-    placer = PlacerGNN(input_dim=3, hidden_dim=args.hidden_dim, num_layers=K_HOP_PLACER)
+    placer = PlacerGNN(input_dim=2, hidden_dim=args.hidden_dim, num_layers=K_HOP_PLACER)
     placer_optimizer = optim.Adam(placer.parameters(), lr=0.01, weight_decay=0.01)
     train_placer(placer, placer_loader, placer_optimizer, args.epochs)
 
@@ -310,7 +310,7 @@ def main():
                                    augment=False,
                                    K=LOCAL_CONGESTION_WINDOW,
                                    k_hop=K_HOP_ROUTER)
-    router = RouterGNN(input_dim=3 + LOCAL_CONGESTION_WINDOW**2,
+    router = RouterGNN(input_dim=2 + LOCAL_CONGESTION_WINDOW**2,
                        hidden_dim=args.hidden_dim, num_layers=K_HOP_ROUTER)
     router_optimizer = optim.Adam(router.parameters(), lr=0.001, weight_decay=0.01)
     train_router(router, router_loader, router_optimizer, args.epochs)

@@ -15,7 +15,7 @@ class PlacerGNN(nn.Module):
         self.layers = nn.ModuleList()
         self.use_cnn = use_cnn
 
-        coord_dim = 3
+        coord_dim = 2
 
         # stack of MPNNs
         # input and output node feature size must be coord dim
@@ -68,13 +68,13 @@ class RouterGNN(nn.Module):
         self.layers = nn.ModuleList()
         self.use_window = use_window
         # Stack of MPNNs
-        self.layers.append(SimpleGNNLayer(3, hidden_dim))
+        self.layers.append(SimpleGNNLayer(2, hidden_dim))
         for _ in range(num_layers - 1):
             self.layers.append(SimpleGNNLayer(hidden_dim, hidden_dim))
 
         # Edge prediction
         if use_window:
-            rho_in = 2*(input_dim - 3) + 2*hidden_dim
+            rho_in = 2*(input_dim - 2) + 2*hidden_dim
         else:
             rho_in = 2*hidden_dim
         self.rho = nn.Sequential(
@@ -100,8 +100,8 @@ class RouterGNN(nn.Module):
 
     def forward(self, x, edge_index, edge):
         # Pass through GNN layers
-        local_congestion_features = x[:,3:]
-        x = x[:,:3]
+        local_congestion_features = x[:,2:]
+        x = x[:,:2]
         for layer in self.layers:
             x = layer(x, edge_index)
             x = torch.relu(x)

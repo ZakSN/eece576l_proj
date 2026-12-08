@@ -40,15 +40,15 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         print(completion,"Converting",datapoint.graph,"to datapoint", end='\r', flush=True)
 
         x = datapoint.x.clone()
-        x[datapoint.u_nodes,:] = torch.tensor([-1,-1,-1],dtype=torch.float)
+        x[datapoint.u_nodes,:] = torch.tensor([-1,-1],dtype=torch.float)
         edge_index = datapoint.edge_index
         u_nodes = datapoint.u_nodes
         y = datapoint.x
 
-        MAX_X = 107
+        MAX_X = 168
         MAX_Y = 299
         zeromask = datapoint.x.clone()
-        zeromask[datapoint.u_nodes,:] = torch.tensor([MAX_X,MAX_Y,0],dtype=torch.float)
+        zeromask[datapoint.u_nodes,:] = torch.tensor([MAX_X,MAX_Y],dtype=torch.float)
         cmap = congestion_map.pointwise_congestion_map(zeromask, edge_index, MAX_X+1, MAX_Y+1)
         cmap = cmap[0:MAX_X,0:MAX_Y]
 

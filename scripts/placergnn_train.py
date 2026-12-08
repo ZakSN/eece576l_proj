@@ -71,7 +71,7 @@ def test_model(model, loader, name=""):
 
 
 def main():
-    coord_dim = 3
+    coord_dim = 2
     hidden_dim = 32
     num_layers = 3
 

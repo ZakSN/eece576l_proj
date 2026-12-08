@@ -46,20 +46,12 @@ class TGraph:
         else:
             assert self.base_edges.shape[0] == self.u_edges.shape[0]
 
-        if self.x.shape[1] == 3:
-            # we have type codes identifying sites/tiles, and can therefore
-            # repair node co-ords. Typecode 3 is routing tiles, which do not
-            # need X co-ord to be repaired
-            x = self.sitetotile(self.x, 3)
-            pos = x[:,:2]
-            mins = pos.min(dim=0).values
-            pos = pos - mins
-            self.x = torch.cat([pos,x[:,2:]],dim=-1)
-        else:
-            # If type codes are missing we can't fix co-ords
-            print("\tWarning: No typecodes, co-ords probably wrong!")
-            mins = self.x.min(dim=0).values
-            self.x = self.x - mins
+        # Drop the type_code column (always 1 / belPin in this dataset)
+        # and use raw site coordinates, which have finer resolution than
+        # the tile coordinates produced by the old site-to-tile mapping.
+        pos = self.x[:, :2]
+        mins = pos.min(dim=0).values
+        self.x = pos - mins
 
     def get_edge_indices(self):
         # The dataset stores u_edges as a list of (a -> b) edges

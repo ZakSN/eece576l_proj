@@ -44,7 +44,7 @@ import tgraph
 import placergnn_dataprep
 import routergnn_dataprep
 
-MAX_X = 107
+MAX_X = 168
 MAX_Y = 299
 LOCAL_CONGESTION_WINDOW = 5
 K_HOP_PLACER = 3
@@ -121,11 +121,11 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
 
     if kind == 'placer':
         configs = [('Baseline (with CNN)', True), ('Ablated (no CNN)', False)]
-        model_cls = lambda u: PlacerGNN(3, hidden_dim, K_HOP_PLACER, use_cnn=u)
+        model_cls = lambda u: PlacerGNN(2, hidden_dim, K_HOP_PLACER, use_cnn=u)
         lr = PLACER_LR
     else:
         configs = [('Baseline (with windows)', True), ('Ablated (no windows)', False)]
-        model_cls = lambda u: RouterGNN(3 + window**2, hidden_dim,
+        model_cls = lambda u: RouterGNN(2 + window**2, hidden_dim,
                                         K_HOP_ROUTER, use_window=u)
         lr = ROUTER_LR
 
