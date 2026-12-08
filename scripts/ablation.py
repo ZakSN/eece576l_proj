@@ -125,10 +125,14 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
         train_graphs, val_graphs, test_graphs, kind, window)
 
     if kind == 'placer':
-        # (label, use_cnn)
-        configs = [('Baseline (with CNN)', True), ('Ablated (no CNN)', False)]
+        # (label, use_cnn, use_gnn)
+        configs = [
+            ('Full (GNN + CNN)',  True,  True),
+            ('No CNN',            False, True),
+            ('No GNN',            True,  False),
+        ]
         def make_model(cfg):
-            return PlacerGNN(2, hidden_dim, K_HOP_PLACER, use_cnn=cfg[1])
+            return PlacerGNN(2, hidden_dim, K_HOP_PLACER, use_cnn=cfg[1], use_gnn=cfg[2])
         lr = PLACER_LR
     else:
         # (label, use_window, edge_dim)

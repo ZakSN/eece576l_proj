@@ -10,15 +10,15 @@ class PlacerGNN(nn.Module):
     with the dummy co-ord (-1,-1). Goal is for the final node representation of
     the unplaced nodes to be the correct 2D co-ord.
     '''
-    def __init__(self, input_dim, hidden_dim, num_layers, use_cnn=True):
+    def __init__(self, input_dim, hidden_dim, num_layers, use_cnn=True, use_gnn=True):
         super().__init__()
         self.layers = nn.ModuleList()
         self.use_cnn = use_cnn
+        self.use_gnn = use_gnn
 
         coord_dim = 2
 
-        # stack of MPNNs
-        # input and output node feature size must be coord dim
+        # stack of MPNNs (built regardless; skipped in forward when use_gnn=False)
         if num_layers == 1:
             self.layers.append(SimpleGNNLayer(input_dim, hidden_dim))
         else:
@@ -29,9 +29,9 @@ class PlacerGNN(nn.Module):
 
         if use_cnn:
             self.cnn = DownsampleCNN()
-            rho_in = 133 + hidden_dim
+            rho_in = 133 + (hidden_dim if use_gnn else 0)
         else:
-            rho_in = hidden_dim
+            rho_in = hidden_dim  # use_gnn must be True if use_cnn is False
 
         self.rho = nn.Sequential(
             nn.Linear(rho_in, hidden_dim),
@@ -44,15 +44,16 @@ class PlacerGNN(nn.Module):
         )
 
     def forward(self, x, edge_index, cmap, batch):
-        for i, layer in enumerate(self.layers):
-            x = layer(x, edge_index)
-            x = nn.functional.relu(x)
+        if self.use_gnn:
+            for layer in self.layers:
+                x = layer(x, edge_index)
+                x = nn.functional.relu(x)
         if self.use_cnn:
             cmap = cmap.unsqueeze(1)
             ds = self.cnn.forward(cmap)
             ds = ds.flatten(start_dim=1)
             ds = ds[batch]
-            pred = self.rho(torch.cat([ds, x], dim=-1))
+            pred = self.rho(ds if not self.use_gnn else torch.cat([ds, x], dim=-1))
         else:
             pred = self.rho(x)
         return pred
