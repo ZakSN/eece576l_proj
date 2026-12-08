@@ -155,8 +155,9 @@ def evaluate_backtoback(placer, router, graphs):
             n_skipped += 1
             continue
 
-        x_true = T.x                                    # true coords [N, 2]
+        x_true = T.x                                    # integer coords [N, 2]
         N = x_true.shape[0]
+        coord_maxs = x_true.max(dim=0).values.clamp(min=1)
 
         # --- Stage 1: PlacerGNN predicts coords of unplaced nodes ---
         # Replicate the training-time input representation: mask unplaced
@@ -170,12 +171,15 @@ def evaluate_backtoback(placer, router, graphs):
         zeromask[T.u_nodes, :] = torch.tensor([MAX_X, MAX_Y], dtype=torch.float)
         cmap = congestion_map.pointwise_congestion_map(zeromask, T.edge_index,
                                                         MAX_X + 1, MAX_Y + 1)
-        cmap = cmap[0:MAX_X, 0:MAX_Y]
+        cmap = torch.log1p(cmap[0:MAX_X, 0:MAX_Y])
 
-        pred_coords = placer(x=x_in, edge_index=T.edge_index,
+        # normalize to (0,1) to match training-time representation
+        x_in_norm = x_in / coord_maxs
+        pred_coords = placer(x=x_in_norm, edge_index=T.edge_index,
                              cmap=cmap.unsqueeze(0),
                              batch=torch.zeros(N, dtype=torch.long))
-        pred_coords = pred_coords[T.u_nodes]            # [U, 2]
+        # de-normalize predictions back to integer coord space for cmap use
+        pred_coords = (pred_coords[T.u_nodes] * coord_maxs)  # [U, 2]
 
         # --- Substitute predicted coords into the graph ---
         x_completed = x_true.clone()
@@ -183,6 +187,7 @@ def evaluate_backtoback(placer, router, graphs):
 
         # --- Stage 2: RouterGNN predicts weights of the unlabelled edges ---
         # (base_edges are the edge indices matching u_edges)
+        # compute_node_features normalizes coords to (0,1) internally
         cmap_router = compute_cmap(x_completed, T.edge_index)
         x_r = compute_node_features(x_completed, cmap_router, LOCAL_CONGESTION_WINDOW)
 

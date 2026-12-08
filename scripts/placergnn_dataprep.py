@@ -50,7 +50,13 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         zeromask = datapoint.x.clone()
         zeromask[datapoint.u_nodes,:] = torch.tensor([MAX_X,MAX_Y],dtype=torch.float)
         cmap = congestion_map.pointwise_congestion_map(zeromask, edge_index, MAX_X+1, MAX_Y+1)
-        cmap = cmap[0:MAX_X,0:MAX_Y]
+        cmap = torch.log1p(cmap[0:MAX_X,0:MAX_Y])
+
+        # normalize to (0, 1) for GNN input; use true coords for scale so
+        # unplaced nodes (-1,-1) map to a consistent out-of-range negative value
+        maxs = datapoint.x.max(dim=0).values.clamp(min=1)
+        x = x / maxs
+        y = y / maxs
 
         # subsample graph:
         x, edge_index, u_nodes, subset = subsample_graph(k_hop, x, edge_index, u_nodes)

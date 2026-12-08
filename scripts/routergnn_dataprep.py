@@ -19,12 +19,13 @@ def compute_cmap(x, edge_index):
     return pointwise + rectangle
 
 def compute_node_features(x, congestion_map, K):
-    # congestion windows
-    if x.shape[1] > 2:
-        f = extract_windows(congestion_map, x[:,:2].type(torch.int32), K)
-    else:
-        f = extract_windows(congestion_map, x.type(torch.int32), K)
-    return torch.cat([x, f], dim=-1)
+    pos = x[:, :2]
+    # extract windows with integer coords before normalizing
+    f = extract_windows(torch.log1p(congestion_map), pos.type(torch.int32), K)
+    # normalize position to (0, 1) for GNN input
+    maxs = pos.max(dim=0).values.clamp(min=1)
+    pos_norm = pos / maxs
+    return torch.cat([pos_norm, f], dim=-1)
 
 def subsample_graph(k_hop, x, edge, edge_index):
     '''
