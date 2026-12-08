@@ -103,8 +103,9 @@ class RouterGNN(nn.Module):
         # Pass through GNN layers
         local_congestion_features = x[:,2:]
         x = x[:,:2]
+        ea = edge_attr if self.edge_dim > 0 else None
         for layer in self.layers:
-            x = layer(x, edge_index, edge_attr)
+            x = layer(x, edge_index, ea)
             x = torch.relu(x)
         wl = self.edge_predictor(local_congestion_features, x, edge)
         return wl
