@@ -51,9 +51,9 @@ class DownsampleCNN(nn.Module):
 
     def __init__(self):
         super().__init__()
-        # Mean pooling replacing the first two strided convs:
-        # stride-2 pooling twice = factor 4 total -> H/4 x W/4
-        self.pool = nn.AvgPool2d(kernel_size=4, stride=4)  # 107x299 -> 26x74
+        # Adaptive pool to a fixed intermediate size so the conv layers
+        # produce the same output shape regardless of cmap dimensions.
+        self.pool = nn.AdaptiveAvgPool2d((26, 74))          # any H x W -> 26x74
         self.net = nn.Sequential(
             nn.Conv2d(1, 32, kernel_size=3, stride=2, padding=1),  # 26x74 -> 13x37
             nn.ReLU(),
