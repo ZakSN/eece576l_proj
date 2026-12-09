@@ -36,7 +36,7 @@ class TGraph:
 
         if self.u_edges.shape[0] == 0:
             print("\t Warning:",os.path.basename(graph),"has no u_edges")
-            self.u_edges = torch.as_tensor(np.empty((1,2)))
+            self.u_edges = torch.zeros((1, 2), dtype=torch.long)
         if self.edge_index.shape[1] == 0:
             print("\t Critical:",os.path.basename(graph),"has no edge_index. Bailing out.")
             return
@@ -57,8 +57,10 @@ class TGraph:
     def get_edge_indices(self):
         # The dataset stores u_edges as a list of (a -> b) edges
         # A more useful format is just the indices of the edge in the edge_index
-        max_node = int(max(self.edge_index.max(), self.u_edges.max()))
-        ei = self.edge_index.long()
+        # u_edges is a subset of edge_index, so edge_index.max() is always sufficient.
+        # Avoids OverflowError from garbage floats in the empty-u_edges fallback.
+        max_node = int(self.edge_index.max())
+        ei = self.edge_index  # already torch.long from load_graph
         ue = torch.as_tensor(self.u_edges, dtype=torch.long)
         keys_edge_list = ei[0] * (max_node + 1) + ei[1]
         keys_target = ue[:, 0] * (max_node + 1) + ue[:, 1]
