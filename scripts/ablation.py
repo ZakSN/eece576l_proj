@@ -78,7 +78,8 @@ def train_model(model, loader, kind, epochs, lr):
             optimizer.zero_grad()
             if kind == 'placer':
                 out = model(x=batch.x, edge_index=batch.edge_index,
-                            cmap=batch.cmap, batch=batch.batch)
+                            cmap=batch.cmap, batch=batch.batch,
+                            full_com=getattr(batch, 'full_com', None))
                 pred = out[batch.u_nodes]
                 trg = batch.y[batch.u_nodes]
             else:
@@ -99,7 +100,8 @@ def evaluate(model, loader, kind):
         for batch in loader:
             if kind == 'placer':
                 out = model(x=batch.x, edge_index=batch.edge_index,
-                            cmap=batch.cmap, batch=batch.batch)
+                            cmap=batch.cmap, batch=batch.batch,
+                            full_com=getattr(batch, 'full_com', None))
                 p = out[batch.u_nodes]
                 t = batch.y[batch.u_nodes]
             else:

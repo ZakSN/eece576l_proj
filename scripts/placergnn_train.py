@@ -41,6 +41,7 @@ def train_model(model, loader, epoch, lr, name):
                         edge_index=batch.edge_index,
                         cmap=batch.cmap,
                         batch=batch.batch,
+                        full_com=getattr(batch, 'full_com', None),
                        )
             pred = out[batch.u_nodes]
             trg  = batch.y[batch.u_nodes]
@@ -65,6 +66,7 @@ def test_model(model, loader, name=""):
                          edge_index=batch.edge_index,
                          cmap=batch.cmap,
                          batch=batch.batch,
+                         full_com=getattr(batch, 'full_com', None),
                         )
             preds.append(pred[batch.u_nodes])
             tgts.append(batch.y[batch.u_nodes])

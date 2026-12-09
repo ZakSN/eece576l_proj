@@ -65,14 +65,19 @@ class PlacerGNN(nn.Module):
         cnt.scatter_add_(0, batch.unsqueeze(1), placed)
         return com / cnt.clamp(min=1)  # (G, 2)
 
-    def forward(self, x, edge_index, cmap, batch):
+    def forward(self, x, edge_index, cmap, batch, full_com=None):
         x_orig = x  # keep raw coords before any GNN update
         if self.use_gnn:
             for layer in self.layers:
                 x = layer(x, edge_index)
                 x = nn.functional.relu(x)
         if self.use_com:
-            com = self._center_of_mass(x_orig, batch)[batch]  # (N, 2)
+            # Prefer pre-computed global CoM (shape (B,2) from dataloader);
+            # fall back to on-the-fly computation when calling on a full graph.
+            if full_com is not None:
+                com = full_com[batch]           # (N, 2)
+            else:
+                com = self._center_of_mass(x_orig, batch)[batch]
             pred = self.rho(torch.cat([com, x_orig], dim=-1))
         elif self.use_cnn:
             cmap = cmap.unsqueeze(1)
