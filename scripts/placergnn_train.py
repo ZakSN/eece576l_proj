@@ -78,7 +78,7 @@ def main():
     K          = 5
     hidden_dim = 32
     num_layers = 3
-    input_dim  = 2 + K ** 2
+    input_dim  = 3 + K ** 2
 
     graphs = tgraph.main(print_histo=False)
     print()

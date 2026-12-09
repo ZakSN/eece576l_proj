@@ -133,7 +133,7 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
             ('Passthrough (CNN + pos)',   True,  False, True,  False),
             ('CoM + pos',                False, False, False, True),
         ]
-        input_dim_placer = 2 + window ** 2
+        input_dim_placer = 3 + window ** 2
         def make_model(cfg):
             return PlacerGNN(input_dim_placer, hidden_dim, K_HOP_PLACER,
                              use_cnn=cfg[1], use_gnn=cfg[2],
@@ -147,7 +147,7 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
             ('No edge features',       True,  0),
         ]
         def make_model(cfg):
-            return RouterGNN(2 + window**2, hidden_dim,
+            return RouterGNN(3 + window**2, hidden_dim,
                              K_HOP_ROUTER, use_window=cfg[1], edge_dim=cfg[2])
         lr = ROUTER_LR
 

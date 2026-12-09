@@ -46,12 +46,13 @@ class TGraph:
         else:
             assert self.base_edges.shape[0] == self.u_edges.shape[0]
 
-        # Drop the type_code column (always 1 / belPin in this dataset)
-        # and use raw site coordinates, which have finer resolution than
-        # the tile coordinates produced by the old site-to-tile mapping.
-        pos = self.x[:, :2]
-        mins = pos.min(dim=0).values
-        self.x = pos - mins
+        # Column layout: [site_x, site_y, site_type_hash]
+        # Normalise coordinates by subtracting per-axis min; normalise the
+        # type hash (int16, range 0-32766) to [0, 1].
+        coords = self.x[:, :2]
+        mins = coords.min(dim=0).values
+        type_hash = self.x[:, 2:3] / 32767.0
+        self.x = torch.cat([coords - mins, type_hash], dim=1)  # (N, 3)
 
     def get_edge_indices(self):
         # The dataset stores u_edges as a list of (a -> b) edges

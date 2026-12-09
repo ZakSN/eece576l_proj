@@ -105,7 +105,7 @@ def main():
                                                        k_hop=num_layers)
     print()
 
-    model = RouterGNN(input_dim=2 + local_congestion_window**2,
+    model = RouterGNN(input_dim=3 + local_congestion_window**2,
                       hidden_dim=hidden_dim,
                       num_layers=num_layers)
 

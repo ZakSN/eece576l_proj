@@ -166,10 +166,10 @@ def evaluate_backtoback(placer, router, graphs):
         # nodes parked outside the valid coordinate range so their windows
         # cannot leak the target.
         x_in = x_true.clone()
-        x_in[T.u_nodes, :] = torch.tensor([-1.0, -1.0])
+        x_in[T.u_nodes, :2] = torch.tensor([-1.0, -1.0])
 
         zeromask = x_true.clone()
-        zeromask[T.u_nodes, :] = torch.tensor([MAX_X, MAX_Y], dtype=torch.float)
+        zeromask[T.u_nodes, :2] = torch.tensor([MAX_X, MAX_Y], dtype=torch.float)
         cmap = congestion_map.pointwise_congestion_map(zeromask, T.edge_index,
                                                         MAX_X + 1, MAX_Y + 1)
         cmap = cmap[0:MAX_X, 0:MAX_Y]
@@ -309,7 +309,7 @@ def main():
     print("\n=== Training PlacerGNN (stage 1) ===")
     placer_loader = placer_convert(train, max(1, len(train) // 3), True,
                                    k_hop=K_HOP_PLACER, K=LOCAL_CONGESTION_WINDOW)
-    placer = PlacerGNN(input_dim=2 + LOCAL_CONGESTION_WINDOW**2,
+    placer = PlacerGNN(input_dim=3 + LOCAL_CONGESTION_WINDOW**2,
                        hidden_dim=args.hidden_dim, num_layers=K_HOP_PLACER)
     placer_optimizer = optim.Adam(placer.parameters(), lr=0.01, weight_decay=0.01)
     train_placer(placer, placer_loader, placer_optimizer, args.epochs)
@@ -320,7 +320,7 @@ def main():
                                    augment=False,
                                    K=LOCAL_CONGESTION_WINDOW,
                                    k_hop=K_HOP_ROUTER)
-    router = RouterGNN(input_dim=2 + LOCAL_CONGESTION_WINDOW**2,
+    router = RouterGNN(input_dim=3 + LOCAL_CONGESTION_WINDOW**2,
                        hidden_dim=args.hidden_dim, num_layers=K_HOP_ROUTER)
     router_optimizer = optim.Adam(router.parameters(), lr=0.001, weight_decay=0.01)
     train_router(router, router_loader, router_optimizer, args.epochs)

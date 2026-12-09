@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import os
 import sys
 import re
@@ -196,11 +197,20 @@ class WriteWAGraph(Job):
         N = len(nodelist)
         adj_mat = csr_array((wl, (src, snk)), shape=(N,N))
 
+        def site_type_hash(site_string):
+            """Hash the site-type prefix (e.g. 'SLICE', 'RAMB36', 'DSP48E2')
+            to a stable int16-range integer using MD5."""
+            m = re.match(r'^(.+?)_X\d+Y\d+', site_string)
+            prefix = m.group(1) if m else site_string
+            return int(hashlib.md5(prefix.encode()).hexdigest()[:4], 16) % 32767
+
         # extract node features (where available):
         # All Xilinx site/tile names follow <TYPE>_X<col>Y<row>; anchoring to
         # the _X...Y... suffix avoids misreading numbers embedded in type names
         # (e.g. RAMB36, URAM288, DSP48E2, GTYE4).
-        node_features = np.empty((len(nodelist), 2), dtype='int16')
+        # Column 2 is a deterministic hash of the site-type prefix, giving the
+        # model a signal to distinguish SLICE / RAMB / URAM / DSP / IO etc.
+        node_features = np.empty((len(nodelist), 3), dtype='int16')
         sl = analyzer.phys.strList
         for n in nodelist:
             seg = analyzer.G.nodes[n]['segment']
@@ -223,6 +233,7 @@ class WriteWAGraph(Job):
                 node_features[n][0] = 0
                 node_features[n][1] = 0
                 print(f"WARNING: could not parse coordinates from: {s!r}")
+            node_features[n][2] = site_type_hash(s)
 
         graph_path = physical_netlist.split('.')[0] + '.npz'
 
