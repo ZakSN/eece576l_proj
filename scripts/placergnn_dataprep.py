@@ -44,7 +44,7 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         x[datapoint.u_nodes, :2] = torch.tensor([-1,-1],dtype=torch.float)
         edge_index = datapoint.edge_index
         u_nodes = datapoint.u_nodes
-        y = datapoint.x
+        y = datapoint.x[:, :2]  # predict coordinates only, not type hash
 
         MAX_X = 168
         MAX_Y = 299
