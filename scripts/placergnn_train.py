@@ -75,19 +75,21 @@ def test_model(model, loader, name=""):
 
 
 def main():
-    coord_dim = 2
+    K          = 5
     hidden_dim = 32
     num_layers = 3
+    input_dim  = 2 + K ** 2
 
     graphs = tgraph.main(print_histo=False)
     print()
     train, validate, test = build_train_test_sets.main(graphs,
                                                        convert_to_dataset,
-                                                       k_hop=num_layers
+                                                       k_hop=num_layers,
+                                                       K=K,
                                                       )
     print()
 
-    model = PlacerGNN(coord_dim, hidden_dim, num_layers)
+    model = PlacerGNN(input_dim, hidden_dim, num_layers)
 
     train_model(model, train, 500, 0.01, "RouterGNN Train")
 

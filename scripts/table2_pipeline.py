@@ -173,8 +173,12 @@ def evaluate_backtoback(placer, router, graphs):
         cmap = congestion_map.pointwise_congestion_map(zeromask, T.edge_index,
                                                         MAX_X + 1, MAX_Y + 1)
         cmap = cmap[0:MAX_X, 0:MAX_Y]
+        # Build windowed node features (same transformation as placer dataprep).
+        # x_in has unplaced nodes at (-1,-1) so their windows are out-of-bounds
+        # → extract_windows returns near-zero values, no coordinate leakage.
+        x_in_w = compute_node_features(x_in, cmap, LOCAL_CONGESTION_WINDOW)
 
-        pred_coords = placer(x=x_in, edge_index=T.edge_index,
+        pred_coords = placer(x=x_in_w, edge_index=T.edge_index,
                              cmap=cmap.unsqueeze(0),
                              batch=torch.zeros(N, dtype=torch.long))
         pred_coords = pred_coords[T.u_nodes]            # [U, 2]
@@ -303,8 +307,10 @@ def main():
 
     # --- Stage 1: train PlacerGNN ---
     print("\n=== Training PlacerGNN (stage 1) ===")
-    placer_loader = placer_convert(train, max(1, len(train) // 3), True, k_hop=K_HOP_PLACER)
-    placer = PlacerGNN(input_dim=2, hidden_dim=args.hidden_dim, num_layers=K_HOP_PLACER)
+    placer_loader = placer_convert(train, max(1, len(train) // 3), True,
+                                   k_hop=K_HOP_PLACER, K=LOCAL_CONGESTION_WINDOW)
+    placer = PlacerGNN(input_dim=2 + LOCAL_CONGESTION_WINDOW**2,
+                       hidden_dim=args.hidden_dim, num_layers=K_HOP_PLACER)
     placer_optimizer = optim.Adam(placer.parameters(), lr=0.01, weight_decay=0.01)
     train_placer(placer, placer_loader, placer_optimizer, args.epochs)
 

@@ -61,7 +61,7 @@ def build_loaders(train_graphs, val_graphs, test_graphs, kind, window):
     batch_size = max(1, len(train_graphs) // 3)
     if kind == 'placer':
         conv = placergnn_dataprep.convert_to_dataset
-        kw = dict(k_hop=K_HOP_PLACER)
+        kw = dict(k_hop=K_HOP_PLACER, K=window)
     else:
         conv = routergnn_dataprep.convert_to_dataset
         kw = dict(augment=False, K=window, k_hop=K_HOP_ROUTER)
@@ -125,14 +125,19 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
         train_graphs, val_graphs, test_graphs, kind, window)
 
     if kind == 'placer':
-        # (label, use_cnn, use_gnn)
+        # (label, use_cnn, use_gnn, gnn_passthrough, use_com)
         configs = [
-            ('Full (GNN + CNN)',  True,  True),
-            ('No CNN',            False, True),
-            ('No GNN',            True,  False),
+            ('Full (GNN + CNN)',         True,  True,  False, False),
+            ('No CNN',                   False, True,  False, False),
+            ('No GNN (CNN only)',         True,  False, False, False),
+            ('Passthrough (CNN + pos)',   True,  False, True,  False),
+            ('CoM + pos',                False, False, False, True),
         ]
+        input_dim_placer = 2 + window ** 2
         def make_model(cfg):
-            return PlacerGNN(2, hidden_dim, K_HOP_PLACER, use_cnn=cfg[1], use_gnn=cfg[2])
+            return PlacerGNN(input_dim_placer, hidden_dim, K_HOP_PLACER,
+                             use_cnn=cfg[1], use_gnn=cfg[2],
+                             gnn_passthrough=cfg[3], use_com=cfg[4])
         lr = PLACER_LR
     else:
         # (label, use_window, edge_dim)

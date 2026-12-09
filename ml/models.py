@@ -10,11 +10,14 @@ class PlacerGNN(nn.Module):
     with the dummy co-ord (-1,-1). Goal is for the final node representation of
     the unplaced nodes to be the correct 2D co-ord.
     '''
-    def __init__(self, input_dim, hidden_dim, num_layers, use_cnn=True, use_gnn=True):
+    def __init__(self, input_dim, hidden_dim, num_layers, use_cnn=True, use_gnn=True,
+                 gnn_passthrough=False, use_com=False):
         super().__init__()
         self.layers = nn.ModuleList()
         self.use_cnn = use_cnn
         self.use_gnn = use_gnn
+        self.gnn_passthrough = gnn_passthrough  # skip GNN but still feed raw coords to rho
+        self.use_com = use_com                  # replace CNN with deterministic CoM of placed nodes
 
         coord_dim = 2
 
@@ -27,11 +30,18 @@ class PlacerGNN(nn.Module):
                 self.layers.append(SimpleGNNLayer(hidden_dim, hidden_dim))
             self.layers.append(SimpleGNNLayer(hidden_dim, hidden_dim))
 
-        if use_cnn:
+        if use_com:
+            rho_in = 2 + input_dim              # CoM (2D) + raw node coords
+        elif use_cnn:
             self.cnn = DownsampleCNN()
-            rho_in = 133 + (hidden_dim if use_gnn else 0)
+            if use_gnn:
+                rho_in = 133 + hidden_dim       # CNN + GNN embeddings
+            elif gnn_passthrough:
+                rho_in = 133 + input_dim        # CNN + raw node coords
+            else:
+                rho_in = 133                    # CNN only
         else:
-            rho_in = hidden_dim  # use_gnn must be True if use_cnn is False
+            rho_in = hidden_dim                 # GNN only (use_gnn must be True)
 
         self.rho = nn.Sequential(
             nn.Linear(rho_in, hidden_dim),
@@ -43,17 +53,38 @@ class PlacerGNN(nn.Module):
             nn.Linear(hidden_dim, coord_dim),
         )
 
+    def _center_of_mass(self, x_orig, batch):
+        """Per-graph mean of placed-node coordinates. Placed nodes have x[:,0] != -1."""
+        num_graphs = int(batch.max().item()) + 1
+        coords = x_orig[:, :2]                                 # first 2 dims are always x,y
+        placed = (coords[:, 0] != -1).float().unsqueeze(1)    # (N, 1)
+        placed_coords = coords * placed                        # zero out unplaced nodes
+        com = torch.zeros(num_graphs, 2, device=x_orig.device)
+        cnt = torch.zeros(num_graphs, 1, device=x_orig.device)
+        com.scatter_add_(0, batch.unsqueeze(1).expand(-1, 2), placed_coords)
+        cnt.scatter_add_(0, batch.unsqueeze(1), placed)
+        return com / cnt.clamp(min=1)  # (G, 2)
+
     def forward(self, x, edge_index, cmap, batch):
+        x_orig = x  # keep raw coords before any GNN update
         if self.use_gnn:
             for layer in self.layers:
                 x = layer(x, edge_index)
                 x = nn.functional.relu(x)
-        if self.use_cnn:
+        if self.use_com:
+            com = self._center_of_mass(x_orig, batch)[batch]  # (N, 2)
+            pred = self.rho(torch.cat([com, x_orig], dim=-1))
+        elif self.use_cnn:
             cmap = cmap.unsqueeze(1)
             ds = self.cnn.forward(cmap)
             ds = ds.flatten(start_dim=1)
             ds = ds[batch]
-            pred = self.rho(ds if not self.use_gnn else torch.cat([ds, x], dim=-1))
+            if self.use_gnn:
+                pred = self.rho(torch.cat([ds, x], dim=-1))
+            elif self.gnn_passthrough:
+                pred = self.rho(torch.cat([ds, x_orig], dim=-1))
+            else:
+                pred = self.rho(ds)
         else:
             pred = self.rho(x)
         return pred
