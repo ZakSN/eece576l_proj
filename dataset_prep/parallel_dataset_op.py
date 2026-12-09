@@ -197,30 +197,32 @@ class WriteWAGraph(Job):
         adj_mat = csr_array((wl, (src, snk)), shape=(N,N))
 
         # extract node features (where available):
-        node_features = np.empty((len(nodelist), 3), dtype='int16')
+        # All Xilinx site/tile names follow <TYPE>_X<col>Y<row>; anchoring to
+        # the _X...Y... suffix avoids misreading numbers embedded in type names
+        # (e.g. RAMB36, URAM288, DSP48E2, GTYE4).
+        node_features = np.empty((len(nodelist), 2), dtype='int16')
+        sl = analyzer.phys.strList
         for n in nodelist:
-            sl = analyzer.phys.strList
             seg = analyzer.G.nodes[n]['segment']
             w = seg.which()
-            s = ''
-            type_code = 0
             if w == 'belPin':
-                type_code = 1
                 s = sl[seg.belPin.site]
             elif w == 'sitePin':
-                type_code = 2
                 s = sl[seg.sitePin.site]
             elif w == 'pip':
-                type_code = 3
                 s = sl[seg.pip.tile]
             elif w == 'sitePIP':
-                type_code = 4
                 s = sl[seg.sitePIP.site]
-            matches = re.findall(r'\d+', s)
-            numbers = list(map(int, matches))
-            node_features[n][0] = numbers[0]
-            node_features[n][1] = numbers[1]
-            node_features[n][2] = type_code
+            else:
+                s = ''
+            m = re.search(r'_X(\d+)Y(\d+)', s)
+            if m:
+                node_features[n][0] = int(m.group(1))
+                node_features[n][1] = int(m.group(2))
+            else:
+                node_features[n][0] = 0
+                node_features[n][1] = 0
+                print(f"WARNING: could not parse coordinates from: {s!r}")
 
         graph_path = physical_netlist.split('.')[0] + '.npz'
 
@@ -235,7 +237,7 @@ class WriteWAGraph(Job):
             adj_indices=adj_mat.indices,
             adj_indptr=adj_mat.indptr,
             adj_shape=np.array(adj_mat.shape),
-            node_features=node_features,
+            node_features=node_features,   # shape (N, 2): site X, site Y
             u_edges=u_edges,
             u_nodes=u_nodes)
 
