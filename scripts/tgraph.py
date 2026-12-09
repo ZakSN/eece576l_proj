@@ -58,8 +58,10 @@ class TGraph:
         # The dataset stores u_edges as a list of (a -> b) edges
         # A more useful format is just the indices of the edge in the edge_index
         max_node = int(max(self.edge_index.max(), self.u_edges.max()))
-        keys_edge_list = self.edge_index[0] * (max_node + 1) + self.edge_index[1]
-        keys_target = self.u_edges[:, 0] * (max_node + 1) + self.u_edges[:, 1]
+        ei = self.edge_index.long()
+        ue = torch.as_tensor(self.u_edges, dtype=torch.long)
+        keys_edge_list = ei[0] * (max_node + 1) + ei[1]
+        keys_target = ue[:, 0] * (max_node + 1) + ue[:, 1]
         mask = np.isin(keys_edge_list, keys_target)
         indices = np.where(mask)[0]
 
