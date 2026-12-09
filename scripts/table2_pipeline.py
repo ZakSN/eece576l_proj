@@ -153,7 +153,7 @@ def evaluate_backtoback(placer, router, graphs):
     n_skipped = 0
 
     for T in graphs:
-        if T.edge_index.shape[1] == 0 or T.u_edges.shape[0] == 0:
+        if T.edge_index.shape[1] == 0 or T.u_edges.shape[0] == 0 or T.u_nodes.shape[0] == 0:
             n_skipped += 1
             continue
 

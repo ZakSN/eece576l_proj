@@ -40,6 +40,9 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         completion = str(int((datapoint_idx/len(datalist))*100))+'%'
         print(completion,"Converting",datapoint.graph,"to datapoint", end='\r', flush=True)
 
+        if datapoint.u_nodes.shape[0] == 0:
+            continue
+
         x = datapoint.x.clone()
         x[datapoint.u_nodes, :2] = torch.tensor([-1,-1],dtype=torch.float)
         edge_index = datapoint.edge_index

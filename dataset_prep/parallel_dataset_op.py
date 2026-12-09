@@ -351,7 +351,7 @@ class WriteWAGraph(Job):
         try:
             unlabelled_phys = self.read_capnp(unlabelled)
         except FileNotFoundError:
-            return np.empty((1,2)), np.empty((1))
+            return np.empty((0,2), dtype=np.int32), np.empty(0, dtype=np.int32)
 
         unrouted_physnets = self.find_unrouted_nets(unlabelled_phys)
 
@@ -390,8 +390,9 @@ class WriteWAGraph(Job):
                 else:
                     continue
 
-        u_edges = np.array([edge for n in u_nodes for edge in G.edges(n)])
-        u_nodes = np.array(u_nodes)
+        u_edges_list = [edge for n in u_nodes for edge in G.edges(n)]
+        u_edges = np.array(u_edges_list, dtype=np.int32).reshape(-1, 2)
+        u_nodes = np.array(u_nodes, dtype=np.int32)
         return u_edges, u_nodes
 
     def report_results(self, results):

@@ -117,6 +117,9 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
     for datapoint_idx, datapoint in enumerate(datalist):
         completion = str(int((datapoint_idx/len(datalist))*100))+'%'
         print(completion,"Converting",datapoint.graph,"to datapoint", end='\r', flush=True)
+        if datapoint.u_edges.shape[0] == 0:
+            continue
+
         x = datapoint.x
         edge_index = datapoint.edge_index
 

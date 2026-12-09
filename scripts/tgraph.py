@@ -24,10 +24,10 @@ class TGraph:
             self.x = torch.as_tensor(f["node_features"], dtype=torch.float32)
 
             # unlabelled edges
-            self.u_edges = torch.as_tensor(f["u_edges"])
+            self.u_edges = torch.as_tensor(f["u_edges"], dtype=torch.long).reshape(-1, 2)
 
             # unlabelled nodes
-            self.u_nodes = torch.as_tensor(f["u_nodes"])
+            self.u_nodes = torch.as_tensor(f["u_nodes"], dtype=torch.long)
 
         # reformat from csr_array adj mat to edge list
         sources = np.repeat(np.arange(self.adj_shape[0]), np.diff(self.adj_iptr))
@@ -36,13 +36,14 @@ class TGraph:
 
         if self.u_edges.shape[0] == 0:
             print("\t Warning:",os.path.basename(graph),"has no u_edges")
-            self.u_edges = torch.zeros((1, 2), dtype=torch.long)
         if self.edge_index.shape[1] == 0:
             print("\t Critical:",os.path.basename(graph),"has no edge_index. Bailing out.")
             return
         self.base_edges, self.other_edges = self.get_edge_indices()
         if self.other_edges.shape[0] == self.edge_index.shape[1]:
             print("\t",os.path.basename(graph)," may be a Base Compile with no unlabelled elements")
+            self.u_nodes = torch.zeros(0, dtype=torch.long)
+            self.u_edges = torch.zeros((0, 2), dtype=torch.long)
         else:
             assert self.base_edges.shape[0] == self.u_edges.shape[0]
 
