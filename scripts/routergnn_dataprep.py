@@ -40,14 +40,16 @@ def compute_edge_attr(x, edge_index, cmap, coord_min_x=0.0):
     rectangle_sums = congestion_map.compute_rectangle_sums(cmap, x_src, x_trg)
     manhattan = torch.abs(x_trg - x_src)
 
-    xa = x_src[:, 0] + coord_min_x
-    xb = x_trg[:, 0] + coord_min_x
-    crossing_flags = torch.stack([
-        ((xa <= b) & (xb > b)) | ((xb <= b) & (xa > b))
-        for b in _DISC_BOUNDARIES
-    ], dim=1).float()  # (E, 7)
+    if _DISC_BOUNDARIES:
+        xa = x_src[:, 0] + coord_min_x
+        xb = x_trg[:, 0] + coord_min_x
+        crossing_flags = torch.stack([
+            ((xa <= b) & (xb > b)) | ((xb <= b) & (xa > b))
+            for b in _DISC_BOUNDARIES
+        ], dim=1).float()  # (E, len(_DISC_BOUNDARIES))
+        return torch.cat([rectangle_sums, manhattan, crossing_flags], dim=-1)
 
-    return torch.cat([rectangle_sums, manhattan, crossing_flags], dim=-1)  # (E, 10)
+    return torch.cat([rectangle_sums, manhattan], dim=-1)  # (E, 3)
 
 def compute_node_features(x, congestion_map, K):
     # congestion windows

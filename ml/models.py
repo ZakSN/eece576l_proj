@@ -82,10 +82,10 @@ class RouterGNN(nn.Module):
         self.layers = nn.ModuleList()
         self.use_window = use_window
         self.edge_dim = edge_dim
-        # Stack of GCN layers
-        self.layers.append(GCNLayer(2, hidden_dim, edge_dim=edge_dim))
+        # Stack of GAT layers (edge features ignored for now)
+        self.layers.append(GATLayer(2, hidden_dim, edge_dim=edge_dim))
         for _ in range(num_layers - 1):
-            self.layers.append(GCNLayer(hidden_dim, hidden_dim, edge_dim=edge_dim))
+            self.layers.append(GATLayer(hidden_dim, hidden_dim, edge_dim=edge_dim))
 
         # Edge prediction
         if use_window:
