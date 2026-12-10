@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch_geometric
 from torch_geometric.nn import MessagePassing
-from torch_geometric.utils import add_self_loops
+from torch_geometric.utils import add_self_loops, degree
 from torch_geometric.utils import softmax as pyg_softmax
 
 class SimpleGNNLayer(MessagePassing):
@@ -71,6 +71,49 @@ class DownsampleCNN(nn.Module):
         # x: [N, 1, H, W]  (e.g. [N, 1, 107, 299])
         x = self.pool(x)
         return self.net(x)  # [N, 1, 7, 19]
+
+
+class GCNLayer(MessagePassing):
+    """GCN layer (Kipf & Welling 2017) with optional edge features.
+
+    Symmetric degree normalisation: message j→i is scaled by
+    1/sqrt(deg_i * deg_j), where degrees include the added self-loops.
+    Edge features (if any) are projected and added to the normalised message.
+    Self-loop edges carry zero edge attributes.
+
+    Drop-in replacement for SimpleGNNLayer.
+    """
+
+    def __init__(self, node_dim, hidden_dim, edge_dim=0):
+        super().__init__(aggr='add')
+        self.W        = nn.Linear(node_dim, hidden_dim, bias=False)
+        self.edge_lin = nn.Linear(edge_dim, hidden_dim, bias=False) if edge_dim > 0 else None
+
+    def forward(self, x, edge_index, edge_attr=None):
+        num_nodes = x.size(0)
+        edge_index, _ = add_self_loops(edge_index, num_nodes=num_nodes)
+
+        if edge_attr is not None and self.edge_lin is not None:
+            # Zero-pad self-loop entries (appended by add_self_loops)
+            loop_attr = x.new_zeros(num_nodes, edge_attr.size(-1))
+            edge_attr = torch.cat([edge_attr, loop_attr], dim=0)
+
+        src, dst = edge_index
+        deg = degree(dst, num_nodes, dtype=x.dtype)
+        deg_inv_sqrt = deg.pow(-0.5).clamp(max=1e9)
+        norm = deg_inv_sqrt[src] * deg_inv_sqrt[dst]  # (E,)
+
+        h = self.W(x)
+        return self.propagate(edge_index, h=h, norm=norm, edge_attr=edge_attr)
+
+    def message(self, h_j, norm, edge_attr=None):
+        msg = norm.unsqueeze(-1) * h_j
+        if edge_attr is not None and self.edge_lin is not None:
+            msg = msg + norm.unsqueeze(-1) * self.edge_lin(edge_attr)
+        return msg
+
+    def update(self, aggr_out):
+        return aggr_out
 
 
 class GATLayer(MessagePassing):
