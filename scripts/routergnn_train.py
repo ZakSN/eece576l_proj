@@ -33,26 +33,29 @@ def train_model(model, loader, epoch, lr, name):
 
     model.train()
 
-    for step in range(1, epoch):
+    step = 0
+    try:
+        for step in range(1, epoch):
+            total_loss = 0
+            for batch in loader:
+                optimizer.zero_grad()
+                out = model(x=batch.x,
+                            edge_index=batch.edge_index,
+                            edge=batch.edge.T,
+                            edge_attr=batch.edge_attr,
+                            target_edge_attr=batch.target_edge_attr,
+                           )
+                loss = nn.MSELoss()(out.squeeze(), batch.y)
+                total_loss += loss.item()
 
-        total_loss = 0
-        for batch in loader:
-            optimizer.zero_grad()
-            out = model(x=batch.x,
-                        edge_index=batch.edge_index,
-                        edge=batch.edge.T,
-                        edge_attr=batch.edge_attr,
-                        target_edge_attr=batch.target_edge_attr,
-                       )
-            loss = nn.MSELoss()(out.squeeze(), batch.y)
-            total_loss += loss.item()
+                loss.backward()
+                optimizer.step()
 
-            loss.backward()
-            optimizer.step()
-
-        scheduler.step(total_loss)
-        if step % 10 == 0:
-            print(f"Epoch {step:03d} | Loss: {total_loss:.4f}  LR: {optimizer.param_groups[0]['lr']:.2e}")
+            scheduler.step(total_loss)
+            if step % 10 == 0:
+                print(f"Epoch {step:03d} | Loss: {total_loss:.4f}  LR: {optimizer.param_groups[0]['lr']:.2e}")
+    except KeyboardInterrupt:
+        print(f"\nInterrupted at epoch {step} — evaluating current model state...")
 
     model.eval()
     test_model(model, loader, name=name)
