@@ -2,6 +2,18 @@ import torch
 import torch.nn as nn
 from layers import SimpleGNNLayer, GCNLayer, GATLayer, DownsampleCNN
 
+
+def _make_layer(layer_type, in_dim, out_dim):
+    if layer_type == 'gat':
+        return GATLayer(in_dim, out_dim)
+    elif layer_type == 'gcn':
+        return GCNLayer(in_dim, out_dim)
+    elif layer_type == 'mpnn':
+        return SimpleGNNLayer(in_dim, out_dim)
+    else:
+        raise ValueError(f"Unknown layer_type '{layer_type}'. Choose gat / gcn / mpnn.")
+
+
 class PlacerGNN(nn.Module):
     '''
     GNN that operates over a T-Graph representing a partially placed circuit.
@@ -11,16 +23,13 @@ class PlacerGNN(nn.Module):
     Args:
         input_dim:         width of node feature vectors (coords + type_hash + cmap window)
         hidden_dim:        GNN and MLP hidden width
-        num_layers:        number of stacked GATLayers (default 2)
+        num_layers:        number of stacked GNN layers (default 2)
         learnable_unknown: replace -1,-1 with a learnable unknown_pos before layer 1
-                           (ablation 2: set False to use fixed -1,-1 sentinel)
         use_is_placed:     append a 1/0 is_placed flag to the GNN input
-                           (ablation 3: set False to omit the flag)
-        use_mpnn:          use SimpleGNNLayer (MPNN) instead of GATLayer
-                           (ablation 4: set True to compare against attention)
+        layer_type:        message-passing layer — 'gat' (default) | 'gcn' | 'mpnn'
     '''
     def __init__(self, input_dim, hidden_dim, num_layers=2,
-                 learnable_unknown=True, use_is_placed=True, use_mpnn=False):
+                 learnable_unknown=True, use_is_placed=True, layer_type='gat'):
         super().__init__()
         self.learnable_unknown = learnable_unknown
         self.use_is_placed     = use_is_placed
@@ -31,13 +40,12 @@ class PlacerGNN(nn.Module):
             # letting multi-hop signal propagate through u_node hidden states.
             self.unknown_pos = nn.Parameter(torch.zeros(2))
 
-        LayerClass = SimpleGNNLayer if use_mpnn else GATLayer
         gnn_in = input_dim + (1 if use_is_placed else 0)
 
         self.layers = nn.ModuleList()
-        self.layers.append(LayerClass(gnn_in, hidden_dim))
+        self.layers.append(_make_layer(layer_type, gnn_in, hidden_dim))
         for _ in range(num_layers - 1):
-            self.layers.append(LayerClass(hidden_dim, hidden_dim))
+            self.layers.append(_make_layer(layer_type, hidden_dim, hidden_dim))
 
         self.rho = nn.Sequential(
             nn.Linear(hidden_dim, hidden_dim),
@@ -77,17 +85,18 @@ class RouterGNN(nn.Module):
     i.e. every node has a 2D co-ord associated with it
     goal is to predict edge weights
     '''
-    def __init__(self, input_dim, hidden_dim, num_layers=2, use_window=True, edge_dim=10):
+    def __init__(self, input_dim, hidden_dim, num_layers=2, use_window=True, edge_dim=10,
+                 layer_type='gat'):
         super().__init__()
         self.layers = nn.ModuleList()
         self.use_window = use_window
         self.edge_dim = edge_dim
-        # Node features fed into the GAT: full input (coords + type_hash + windows)
+        # Node features fed into the GNN: full input (coords + type_hash + windows)
         # when use_window=True, coordinates only when False.
         gnn_in = input_dim if use_window else 2
-        self.layers.append(GATLayer(gnn_in, hidden_dim))
+        self.layers.append(_make_layer(layer_type, gnn_in, hidden_dim))
         for _ in range(num_layers - 1):
-            self.layers.append(GATLayer(hidden_dim, hidden_dim))
+            self.layers.append(_make_layer(layer_type, hidden_dim, hidden_dim))
 
         # Edge prediction MLP: [h_i || h_j || target_edge_attr]
         rho_in = 2 * hidden_dim + edge_dim

@@ -9,9 +9,8 @@ RMSE, and MAE.
         1. Full          — learnable unknown_pos + is_placed flag (baseline)
         2. Fixed unknown — fixed -1,-1 sentinel instead of learnable unknown_pos
         3. No is_placed  — omit the is_placed binary node feature
-        4. MPNN          — replace GAT layers with SimpleGNNLayer (MPNN)
 
-§4.3  RouterGNN edge-feature ablations.
+§4.3  RouterGNN ablations.
      The RouterGNN experiment runs over TRUE node embeddings (the T-Graph
      coordinates), not coordinates produced by the PlacerGNN.
 
@@ -20,8 +19,10 @@ RMSE, and MAE.
        [1-2] Manhattan distance dx, dy
        [3-9] per-boundary crossing flags (7 XVU3P discontinuities)
 
-     Configs test each component in isolation and in combination, plus
-     a use_window=False baseline to verify windows-in-GNN are helpful.
+     Configs:
+       1. Full            — all edge features, local windows in GNN
+       2. No local windows — disable congestion windows from GNN node features
+       3. No edge features — omit rectangle, Manhattan, and crossing features
 
 Usage:
     python scripts/ablation.py --model placer --graphs <npz files...> [--epochs 500]
@@ -150,20 +151,18 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
         train_graphs, val_graphs, test_graphs, kind, window)
 
     if kind == 'placer':
-        # (label, learnable_unknown, use_is_placed, use_mpnn)
+        # (label, learnable_unknown, use_is_placed)
         configs = [
-            ('Full',                  True,  True,  False),
-            ('Fixed unknown (-1,-1)', False, True,  False),
-            ('No is_placed',          True,  False, False),
-            ('MPNN (not GAT)',        True,  True,  True),
+            ('Full',                  True,  True),
+            ('Fixed unknown (-1,-1)', False, True),
+            ('No is_placed',          True,  False),
         ]
         input_dim_placer = 3 + window ** 2
         def make_model(cfg):
-            label, learnable_unknown, use_is_placed, use_mpnn = cfg
+            label, learnable_unknown, use_is_placed = cfg
             return PlacerGNN(input_dim_placer, hidden_dim, num_layers=2,
                              learnable_unknown=learnable_unknown,
-                             use_is_placed=use_is_placed,
-                             use_mpnn=use_mpnn)
+                             use_is_placed=use_is_placed)
         lr = PLACER_LR
     else:
         # Edge feature layout (10D):
@@ -172,13 +171,9 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
         #   [3-9] per-boundary crossing flags (7 XVU3P discontinuities)
         # (label, use_window, feat_idx)  feat_idx=None → no edge features
         configs = [
-            ('No edge features',    True,  None),
-            ('Rectangle only',      True,  [0]),
-            ('Manhattan only',      True,  [1, 2]),
-            ('Crossing flags only', True,  list(range(3, 10))),
-            ('Rect + Manhattan',    True,  [0, 1, 2]),
-            ('All edge features',   True,  list(range(10))),
-            ('No local windows',    False, None),
+            ('Full',             True,  list(range(10))),
+            ('No local windows', False, None),
+            ('No edge features', True,  None),
         ]
         def make_model(cfg):
             _, use_window, feat_idx = cfg
