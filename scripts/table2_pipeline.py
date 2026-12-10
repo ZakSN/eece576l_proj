@@ -201,8 +201,15 @@ def evaluate_backtoback(placer, router, graphs):
         coord_min_x = float(getattr(T, 'coord_min', torch.zeros(2))[0])
         target_edge_attr_r = compute_edge_attr(x_completed, target_edge_index,
                                                cmap_router, coord_min_x=coord_min_x)
+
+        # Router was trained on per-graph normalised targets; denormalise output.
+        target_weights = T.edge_weights[T.base_edges]
+        wl_mean = target_weights.mean()
+        wl_std  = target_weights.std().nan_to_num(nan=1.0).clamp(min=1e-3)
+
         wl = router(x=x_r, edge_index=T.edge_index, edge=target_edge_index,
                     edge_attr=edge_attr_r, target_edge_attr=target_edge_attr_r)
+        wl = wl * wl_std + wl_mean
 
         # --- Build the completed timing graph with networkx ---
         # Start from the true weights of all edges, then overwrite the

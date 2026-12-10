@@ -58,7 +58,8 @@ def train_model(model, loader, epoch, lr, name):
     test_model(model, loader, name=name)
 
 def test_model(model, loader, name=""):
-    if hasattr(model, 'eval'):
+    is_learned = isinstance(model, nn.Module)
+    if is_learned:
         model.eval()
     preds, tgts = [], []
     with torch.no_grad():
@@ -71,8 +72,13 @@ def test_model(model, loader, name=""):
                          edge_attr=edge_attr,
                          target_edge_attr=target_edge_attr,
                         )
-            preds.append(pred.squeeze())
-            tgts.append(batch.y)
+            pred = pred.squeeze()
+            # Learned model outputs in normalised space — denormalise to original scale.
+            if is_learned and hasattr(batch, 'y_std'):
+                pred = pred * batch.y_std + batch.y_mean
+            tgt = getattr(batch, 'y_raw', batch.y)
+            preds.append(pred)
+            tgts.append(tgt)
     pred = torch.cat(preds)
     tgt  = torch.cat(tgts)
     print(name,"Accuracy:")

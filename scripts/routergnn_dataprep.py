@@ -163,13 +163,25 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
                                                           edge_index,
                                                           edge_attr)
 
+        # Per-graph target normalisation so edge weights are comparable across
+        # graph families (vortex delays are ~3-5x larger than small benchmarks).
+        y_mean = y.mean()
+        y_std  = y.std().nan_to_num(nan=1.0).clamp(min=1e-3)
+        y_norm = (y - y_mean) / y_std
+        # Expand scalars to per-edge tensors so DataLoader can batch them.
+        y_mean_e = y_mean.expand(y.shape[0])
+        y_std_e  = y_std.expand(y.shape[0])
+
         d = GraphData(
             x=x,
             edge=edge.T,
             edge_index=edge_index,
             edge_attr=edge_attr,
             target_edge_attr=target_edge_attr,
-            y=y
+            y=y_norm,
+            y_raw=y,
+            y_mean=y_mean_e,
+            y_std=y_std_e,
         )
         dataset.append(d)
     print()

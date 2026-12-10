@@ -130,7 +130,9 @@ def evaluate(model, loader, kind, feat_idx=None):
                             edge_attr=getattr(batch, 'edge_attr', None),
                             target_edge_attr=_select_edge_attr(batch, feat_idx))
                 p = out.squeeze()
-                t = batch.y
+                if hasattr(batch, 'y_std'):
+                    p = p * batch.y_std + batch.y_mean
+                t = getattr(batch, 'y_raw', batch.y)
             preds.append(p)
             tgts.append(t)
     pred = torch.cat(preds)
