@@ -11,9 +11,17 @@ RMSE, and MAE.
         3. No is_placed  — omit the is_placed binary node feature
         4. MPNN          — replace GAT layers with SimpleGNNLayer (MPNN)
 
-§4.3  RouterGNN  — ablation: removal of the local congestion windows.
+§4.3  RouterGNN edge-feature ablations.
      The RouterGNN experiment runs over TRUE node embeddings (the T-Graph
      coordinates), not coordinates produced by the PlacerGNN.
+
+     Edge features (10D total):
+       [0]   rectangle congestion sum
+       [1-2] Manhattan distance dx, dy
+       [3-9] per-boundary crossing flags (7 XVU3P discontinuities)
+
+     Configs test each component in isolation and in combination, plus
+     a use_window=False baseline to verify windows-in-GNN are helpful.
 
 Usage:
     python scripts/ablation.py --model placer --graphs <npz files...> [--epochs 500]
@@ -71,7 +79,15 @@ def build_loaders(train_graphs, val_graphs, test_graphs, kind, window):
             conv(test_graphs, batch_size, shuffle=False, **kw))
 
 
-def train_model(model, loader, kind, epochs, lr):
+def _select_edge_attr(batch, feat_idx):
+    """Slice target_edge_attr to the requested feature columns, or return None."""
+    tea = getattr(batch, 'target_edge_attr', None)
+    if tea is None or not feat_idx:
+        return None
+    return tea[:, feat_idx]
+
+
+def train_model(model, loader, kind, epochs, lr, feat_idx=None):
     optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=0.01)
     model.train()
     for _ in range(1, epochs):
@@ -82,11 +98,10 @@ def train_model(model, loader, kind, epochs, lr):
                 pred = out[batch.u_nodes]
                 trg = batch.y[batch.u_nodes]
             else:
-                edge_attr        = getattr(batch, 'edge_attr', None)
-                target_edge_attr = getattr(batch, 'target_edge_attr', None)
                 out = model(x=batch.x, edge_index=batch.edge_index,
-                            edge=batch.edge.T, edge_attr=edge_attr,
-                            target_edge_attr=target_edge_attr)
+                            edge=batch.edge.T,
+                            edge_attr=getattr(batch, 'edge_attr', None),
+                            target_edge_attr=_select_edge_attr(batch, feat_idx))
                 pred = out.squeeze()
                 trg = batch.y
             nn.MSELoss()(pred, trg).backward()
@@ -94,7 +109,7 @@ def train_model(model, loader, kind, epochs, lr):
     model.eval()
 
 
-def evaluate(model, loader, kind):
+def evaluate(model, loader, kind, feat_idx=None):
     model.eval()
     preds, tgts = [], []
     with torch.no_grad():
@@ -104,11 +119,10 @@ def evaluate(model, loader, kind):
                 p = out[batch.u_nodes]
                 t = batch.y[batch.u_nodes]
             else:
-                edge_attr        = getattr(batch, 'edge_attr', None)
-                target_edge_attr = getattr(batch, 'target_edge_attr', None)
                 out = model(x=batch.x, edge_index=batch.edge_index,
-                            edge=batch.edge.T, edge_attr=edge_attr,
-                            target_edge_attr=target_edge_attr)
+                            edge=batch.edge.T,
+                            edge_attr=getattr(batch, 'edge_attr', None),
+                            target_edge_attr=_select_edge_attr(batch, feat_idx))
                 p = out.squeeze()
                 t = batch.y
             preds.append(p)
@@ -144,26 +158,37 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
                              use_mpnn=use_mpnn)
         lr = PLACER_LR
     else:
-        # (label, use_window, edge_dim)
+        # Edge feature layout (10D):
+        #   [0]   rectangle congestion sum
+        #   [1-2] Manhattan dx, dy
+        #   [3-9] per-boundary crossing flags (7 XVU3P discontinuities)
+        # (label, use_window, feat_idx)  feat_idx=None → no edge features
         configs = [
-            ('Full (windows + edges)', True,  10),
-            ('No local windows',       False, 10),
-            ('No edge features',       True,   0),
+            ('No edge features',    True,  None),
+            ('Rectangle only',      True,  [0]),
+            ('Manhattan only',      True,  [1, 2]),
+            ('Crossing flags only', True,  list(range(3, 10))),
+            ('Rect + Manhattan',    True,  [0, 1, 2]),
+            ('All edge features',   True,  list(range(10))),
+            ('No local windows',    False, None),
         ]
         def make_model(cfg):
+            _, use_window, feat_idx = cfg
+            edge_dim = len(feat_idx) if feat_idx else 0
             return RouterGNN(3 + window**2, hidden_dim,
-                             K_HOP_ROUTER, use_window=cfg[1], edge_dim=cfg[2])
+                             K_HOP_ROUTER, use_window=use_window, edge_dim=edge_dim)
         lr = ROUTER_LR
 
     results = []
     for cfg in configs:
         name = cfg[0]
+        feat_idx = cfg[2] if kind == 'router' else None
         torch.manual_seed(seed)
         model = make_model(cfg)
         n_params = count_params(model)
-        train_model(model, train_loader, kind, epochs, lr)
-        val_m = evaluate(model, val_loader, kind)
-        test_m = evaluate(model, test_loader, kind)
+        train_model(model, train_loader, kind, epochs, lr, feat_idx=feat_idx)
+        val_m = evaluate(model, val_loader, kind, feat_idx=feat_idx)
+        test_m = evaluate(model, test_loader, kind, feat_idx=feat_idx)
         results.append({'name': name, 'params': n_params,
                         'val_r2': val_m['r2'], 'test_r2': test_m['r2'],
                         'test_mse': test_m['mse'], 'test_rmse': test_m['rmse'],
