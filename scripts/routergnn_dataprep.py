@@ -26,7 +26,7 @@ _DISC_BOUNDARIES = [7, 25, 54, 64, 95, 121, 156]
 def compute_edge_attr(x, edge_index, cmap, coord_min_x=0.0):
     '''
     Compute per-edge features:
-      - rectangle congestion sum (1D)
+      - log1p(rectangle congestion sum) (1D)
       - Manhattan distance dx, dy (2D)
       - per-boundary crossing flags (7D) — one bit per XVU3P discontinuity
     Returns tensor of shape (E, 10).
@@ -37,7 +37,7 @@ def compute_edge_attr(x, edge_index, cmap, coord_min_x=0.0):
     x_src = x_coords[edge_index[0]]
     x_trg = x_coords[edge_index[1]]
 
-    rectangle_sums = congestion_map.compute_rectangle_sums(cmap, x_src, x_trg)
+    rectangle_sums = torch.log1p(congestion_map.compute_rectangle_sums(cmap, x_src, x_trg))
     manhattan = torch.abs(x_trg - x_src)
 
     if _DISC_BOUNDARIES:
