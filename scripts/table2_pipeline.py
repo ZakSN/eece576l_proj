@@ -130,7 +130,8 @@ def train_router(model, loader, optimizer, epochs):
         for batch in loader:
             optimizer.zero_grad()
             out = model(x=batch.x, edge_index=batch.edge_index,
-                        edge=batch.edge.T, edge_attr=batch.edge_attr)
+                        edge=batch.edge.T, edge_attr=batch.edge_attr,
+                        target_edge_attr=batch.target_edge_attr)
             loss = nn.MSELoss()(out.squeeze(), batch.y)
             loss.backward()
             optimizer.step()
@@ -191,8 +192,11 @@ def evaluate_backtoback(placer, router, graphs):
         edge_attr_r = compute_edge_attr(x_completed, T.edge_index, cmap_router)
 
         target_edge_index = T.edge_index[:, T.base_edges]
+        coord_min_x = float(getattr(T, 'coord_min', torch.zeros(2))[0])
+        target_edge_attr_r = compute_edge_attr(x_completed, target_edge_index,
+                                               cmap_router, coord_min_x=coord_min_x)
         wl = router(x=x_r, edge_index=T.edge_index, edge=target_edge_index,
-                    edge_attr=edge_attr_r)
+                    edge_attr=edge_attr_r, target_edge_attr=target_edge_attr_r)
 
         # --- Build the completed timing graph with networkx ---
         # Start from the true weights of all edges, then overwrite the

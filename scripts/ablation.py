@@ -82,9 +82,11 @@ def train_model(model, loader, kind, epochs, lr):
                 pred = out[batch.u_nodes]
                 trg = batch.y[batch.u_nodes]
             else:
-                edge_attr = getattr(batch, 'edge_attr', None)
+                edge_attr        = getattr(batch, 'edge_attr', None)
+                target_edge_attr = getattr(batch, 'target_edge_attr', None)
                 out = model(x=batch.x, edge_index=batch.edge_index,
-                            edge=batch.edge.T, edge_attr=edge_attr)
+                            edge=batch.edge.T, edge_attr=edge_attr,
+                            target_edge_attr=target_edge_attr)
                 pred = out.squeeze()
                 trg = batch.y
             nn.MSELoss()(pred, trg).backward()
@@ -102,9 +104,11 @@ def evaluate(model, loader, kind):
                 p = out[batch.u_nodes]
                 t = batch.y[batch.u_nodes]
             else:
-                edge_attr = getattr(batch, 'edge_attr', None)
+                edge_attr        = getattr(batch, 'edge_attr', None)
+                target_edge_attr = getattr(batch, 'target_edge_attr', None)
                 out = model(x=batch.x, edge_index=batch.edge_index,
-                            edge=batch.edge.T, edge_attr=edge_attr)
+                            edge=batch.edge.T, edge_attr=edge_attr,
+                            target_edge_attr=target_edge_attr)
                 p = out.squeeze()
                 t = batch.y
             preds.append(p)

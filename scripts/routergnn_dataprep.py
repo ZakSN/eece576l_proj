@@ -150,6 +150,10 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         coord_min_x = float(getattr(datapoint, 'coord_min', torch.zeros(2))[0])
         cmap = compute_cmap(x, edge_index)
         edge_attr = compute_edge_attr(x, edge_index, cmap, coord_min_x=coord_min_x)
+        # Edge features for the target edges only (used in rho MLP).
+        # Computed before node features are appended to x and before subsampling,
+        # but coordinate values are unchanged by both so the result is identical.
+        target_edge_attr = compute_edge_attr(x, edge, cmap, coord_min_x=coord_min_x)
         x = compute_node_features(x, cmap, K)
 
         # subsample the graph
@@ -164,6 +168,7 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
             edge=edge.T,
             edge_index=edge_index,
             edge_attr=edge_attr,
+            target_edge_attr=target_edge_attr,
             y=y
         )
         dataset.append(d)
