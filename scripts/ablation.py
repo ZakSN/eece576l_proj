@@ -142,9 +142,9 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
     else:
         # (label, use_window, edge_dim)
         configs = [
-            ('Full (windows + edges)', True,  3),
-            ('No local windows',       False, 3),
-            ('No edge features',       True,  0),
+            ('Full (windows + edges)', True,  10),
+            ('No local windows',       False, 10),
+            ('No edge features',       True,   0),
         ]
         def make_model(cfg):
             return RouterGNN(3 + window**2, hidden_dim,

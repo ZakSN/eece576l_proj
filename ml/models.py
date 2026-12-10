@@ -79,7 +79,7 @@ class RouterGNN(nn.Module):
     i.e. every node has a 2D co-ord associated with it
     goal is to predict edge weights
     '''
-    def __init__(self, input_dim, hidden_dim, num_layers=2, use_window=True, edge_dim=3):
+    def __init__(self, input_dim, hidden_dim, num_layers=2, use_window=True, edge_dim=10):
         super().__init__()
         self.layers = nn.ModuleList()
         self.use_window = use_window

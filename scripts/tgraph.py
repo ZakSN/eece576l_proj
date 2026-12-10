@@ -52,6 +52,7 @@ class TGraph:
         # type hash (int16, range 0-32766) to [0, 1].
         coords = self.x[:, :2]
         mins = coords.min(dim=0).values
+        self.coord_min = mins          # absolute (x, y) of the graph's origin, for dataprep
         type_hash = self.x[:, 2:3] / 32767.0
         self.x = torch.cat([coords - mins, type_hash], dim=1)  # (N, 3)
 

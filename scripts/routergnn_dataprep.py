@@ -18,14 +18,20 @@ def compute_cmap(x, edge_index):
     rectangle = congestion_map.rectangle_congestion_map(x, edge_index, MAX_X, MAX_Y)
     return pointwise + rectangle
 
-def compute_edge_attr(x, edge_index, cmap):
+# XVU3P vertical clock-region / IO discontinuities (absolute site-column coords).
+# Each boundary gets its own binary feature so the model can learn a separate
+# penalty weight per gap (gap sizes differ, so a count would lose information).
+_DISC_BOUNDARIES = [7, 25, 54, 64, 95, 121, 156]
+
+def compute_edge_attr(x, edge_index, cmap, coord_min_x=0.0):
     '''
     Compute per-edge features:
       - rectangle congestion sum (1D)
       - Manhattan distance dx, dy (2D)
-    Returns tensor of shape (E, 3).
-    The IO/URAM discontinuity indicators from the original code have been
-    dropped: they were tile-space constants that are invalid in site space.
+      - per-boundary crossing flags (7D) — one bit per XVU3P discontinuity
+    Returns tensor of shape (E, 10).
+    coord_min_x is the absolute x-offset subtracted during TGraph normalisation,
+    needed to recover absolute column coordinates for the boundary checks.
     '''
     x_coords = x[:, :2]
     x_src = x_coords[edge_index[0]]
@@ -34,7 +40,14 @@ def compute_edge_attr(x, edge_index, cmap):
     rectangle_sums = congestion_map.compute_rectangle_sums(cmap, x_src, x_trg)
     manhattan = torch.abs(x_trg - x_src)
 
-    return torch.cat([rectangle_sums, manhattan], dim=-1)  # (E, 3)
+    xa = x_src[:, 0] + coord_min_x
+    xb = x_trg[:, 0] + coord_min_x
+    crossing_flags = torch.stack([
+        ((xa <= b) & (xb > b)) | ((xb <= b) & (xa > b))
+        for b in _DISC_BOUNDARIES
+    ], dim=1).float()  # (E, 7)
+
+    return torch.cat([rectangle_sums, manhattan, crossing_flags], dim=-1)  # (E, 10)
 
 def compute_node_features(x, congestion_map, K):
     # congestion windows
@@ -132,8 +145,9 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
             edge = datapoint.edge_index[:,datapoint.base_edges]
             y = datapoint.edge_weights[datapoint.base_edges]
 
+        coord_min_x = float(getattr(datapoint, 'coord_min', torch.zeros(2))[0])
         cmap = compute_cmap(x, edge_index)
-        edge_attr = compute_edge_attr(x, edge_index, cmap)
+        edge_attr = compute_edge_attr(x, edge_index, cmap, coord_min_x=coord_min_x)
         x = compute_node_features(x, cmap, K)
 
         # subsample the graph
