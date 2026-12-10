@@ -66,8 +66,11 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         # coordinates of unplaced nodes are never used for window centering.
         x = compute_node_features(x, cmap, K)   # (N, 3 + K*K)
 
-        # subsample graph:
-        x, edge_index, u_nodes, subset = subsample_graph(k_hop, x, edge_index, u_nodes)
+        # Bidirectional edge index for subgraph extraction so that u_nodes with
+        # only outgoing timing edges still reach placed neighbours.
+        edge_index_bidi = torch.cat([edge_index, edge_index.flip(0)], dim=1)
+        x, edge_index_bidi, u_nodes, subset = subsample_graph(k_hop, x, edge_index_bidi, u_nodes)
+        edge_index = edge_index_bidi
 
         # y must live in the same (subsampled) node space as x and u_nodes,
         # otherwise batch.y[batch.u_nodes] indexes into the wrong rows
