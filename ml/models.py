@@ -93,10 +93,10 @@ class RouterGNN(nn.Module):
         rho_in = 2 * hidden_dim + edge_dim
         self.rho = nn.Sequential(
             nn.Linear(rho_in, hidden_dim),
-            nn.BatchNorm1d(hidden_dim),
+            nn.LayerNorm(hidden_dim),
             nn.ReLU(),
             nn.Linear(hidden_dim, hidden_dim),
-            nn.BatchNorm1d(hidden_dim),
+            nn.LayerNorm(hidden_dim),
             nn.ReLU(),
             nn.Linear(hidden_dim, 1),
         )
