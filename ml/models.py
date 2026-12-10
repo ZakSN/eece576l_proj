@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 from layers import SimpleGNNLayer
+from layers import GATLayer
 from layers import DownsampleCNN
 
 class PlacerGNN(nn.Module):
@@ -18,17 +19,22 @@ class PlacerGNN(nn.Module):
         self.use_gnn = use_gnn
         self.gnn_passthrough = gnn_passthrough  # skip GNN but still feed raw coords to rho
         self.use_com = use_com                  # replace CNN with deterministic CoM of placed nodes
+        # Learnable substitute for the -1,-1 sentinel fed to unplaced nodes in
+        # layer 1. Prevents arbitrary out-of-range values corrupting messages
+        # while still letting multi-hop signal propagate through u_node hidden states.
+        self.unknown_pos = nn.Parameter(torch.zeros(2))
 
         coord_dim = 2
 
-        # stack of MPNNs (built regardless; skipped in forward when use_gnn=False)
+        # stack of GAT layers (built regardless; skipped in forward when use_gnn=False)
+        # First layer receives input_dim + 1 because forward appends is_placed flag.
         if num_layers == 1:
-            self.layers.append(SimpleGNNLayer(input_dim, hidden_dim))
+            self.layers.append(GATLayer(input_dim + 1, hidden_dim))
         else:
-            self.layers.append(SimpleGNNLayer(input_dim, hidden_dim))
+            self.layers.append(GATLayer(input_dim + 1, hidden_dim))
             for _ in range(num_layers - 2):
-                self.layers.append(SimpleGNNLayer(hidden_dim, hidden_dim))
-            self.layers.append(SimpleGNNLayer(hidden_dim, hidden_dim))
+                self.layers.append(GATLayer(hidden_dim, hidden_dim))
+            self.layers.append(GATLayer(hidden_dim, hidden_dim))
 
         if use_com:
             rho_in = 2 + input_dim              # CoM (2D) + raw node coords
@@ -66,8 +72,17 @@ class PlacerGNN(nn.Module):
         return com / cnt.clamp(min=1)  # (G, 2)
 
     def forward(self, x, edge_index, cmap, batch, full_com=None):
-        x_orig = x  # keep raw coords before any GNN update
+        x_orig = x  # keep -1 sentinel intact for CoM detection and passthrough paths
         if self.use_gnn:
+            # Replace -1,-1 sentinel with learned unknown_pos so layer-1 messages
+            # from unplaced nodes carry a consistent optimisable signal rather than
+            # an arbitrary out-of-range value. torch.where keeps gradients flowing
+            # to unknown_pos for all unplaced nodes simultaneously.
+            unplaced  = (x[:, 0] == -1)
+            unknown   = self.unknown_pos.unsqueeze(0).expand(x.shape[0], -1)
+            coord_in  = torch.where(unplaced.unsqueeze(1), unknown, x[:, :2])
+            is_placed = (~unplaced).float().unsqueeze(1)   # (N, 1)  1=placed 0=unplaced
+            x = torch.cat([coord_in, x[:, 2:], is_placed], dim=1)
             for layer in self.layers:
                 x = layer(x, edge_index)
                 x = nn.functional.relu(x)
