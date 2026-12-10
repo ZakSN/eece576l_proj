@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """
 subsample_vortex.py — split graph files into non-vortex (Group A) and vortex (Group B),
-then select a random 10% subsample of "probably useful" vortex files.
+then select a random subsample of "probably useful" vortex files.
 
 Usage:
     python scripts/subsample_vortex.py ../graphs/*.npz
-    python scripts/subsample_vortex.py '../graphs/*.npz'   # quoted glob: preserved for A
-    python scripts/subsample_vortex.py --seed 42 ../graphs/*.npz
+    python scripts/subsample_vortex.py --seed 42 --pct 20 ../graphs/*.npz
+    python scripts/subsample_vortex.py --seed 42 --count 10 ../graphs/*.npz
 
-Output (stdout, space-separated for shell substitution):
-    <Group A paths/globs>  <Group B subsampled paths/globs>
+Output (stdout, one path per line for use with $() or mapfile):
+    <all Group A paths>
+    <subsampled Group B paths>
 
 Diagnostics are written to stderr.
 """
@@ -18,11 +19,8 @@ import sys
 import os
 import glob as glob_module
 import random
-import re
 import numpy as np
 import argparse
-from collections import defaultdict
-from pathlib import Path
 
 
 # ---------------------------------------------------------------------------
@@ -42,63 +40,6 @@ def is_probably_useful(filepath):
 
 
 # ---------------------------------------------------------------------------
-# Glob reduction
-# ---------------------------------------------------------------------------
-
-def _family_prefix(stem, granularity="family"):
-    """
-    Extract a glob prefix from a filename stem like 'zipcpu_10_03'.
-
-    granularity='family'  → 'zipcpu_'       (groups all runs of a design)
-    granularity='run'     → 'zipcpu_10_'    (groups all variants of one run)
-    """
-    if granularity == "run":
-        # match "{word}_{number}_" at the start
-        m = re.match(r'^([a-zA-Z][a-zA-Z0-9]*_\d+_)', stem)
-        if m:
-            return m.group(1)
-    # fallback: just the family word(s) before the first digit block
-    m = re.match(r'^([a-zA-Z][a-zA-Z0-9]*?)_\d', stem)
-    if m:
-        return m.group(1) + "_"
-    return stem + "_"
-
-
-def glob_reduce(filepaths, granularity="family"):
-    """
-    Reduce a list of filepaths to the most compact set of glob patterns that
-    covers exactly those files.  A glob is used only when it matches *all*
-    existing files in its group (i.e. no extra files would be pulled in).
-
-    Returns a list of strings (globs or individual absolute/relative paths).
-    """
-    if not filepaths:
-        return []
-
-    groups = defaultdict(list)
-    for fp in filepaths:
-        p = Path(fp)
-        prefix = _family_prefix(p.stem, granularity)
-        groups[(str(p.parent), prefix, p.suffix)].append(fp)
-
-    patterns = []
-    for (directory, prefix, suffix), selected in groups.items():
-        candidate = os.path.join(directory, f"{prefix}*{suffix}")
-        all_matching = set(os.path.abspath(f) for f in glob_module.glob(candidate))
-        if all_matching and all_matching == set(os.path.abspath(f) for f in selected):
-            # Glob covers exactly the selected files — use it, preserving original path style
-            # (relative if the input was relative, absolute otherwise)
-            if any(not os.path.isabs(f) for f in selected):
-                patterns.append(os.path.join(directory, f"{prefix}*{suffix}"))
-            else:
-                patterns.append(candidate)
-        else:
-            patterns.extend(selected)
-
-    return patterns
-
-
-# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -111,6 +52,8 @@ def main():
                         help="Random seed for reproducible subsampling")
     parser.add_argument("--pct", type=float, default=10.0,
                         help="Percentage of useful vortex files to sample (default: 10)")
+    parser.add_argument("--count", "-n", type=int, default=None,
+                        help="Exact number of vortex files to sample (overrides --pct)")
     args = parser.parse_args()
 
     if args.seed is not None:
@@ -118,23 +61,14 @@ def main():
 
     # ------------------------------------------------------------------
     # Expand any literal globs (user passed quoted patterns like '../graphs/*.npz')
-    # Track which original glob patterns cover only Group A files so we can
-    # reconstruct compact patterns for them.
     # ------------------------------------------------------------------
     all_files = []
-    original_a_globs = []   # original glob strings that expand to only non-vortex files
-
-    has_literal_glob = any("*" in a or "?" in a for a in args.files)
-
     for arg in args.files:
         if "*" in arg or "?" in arg:
             expanded = sorted(glob_module.glob(arg))
             if not expanded:
                 print(f"Warning: glob '{arg}' matched no files", file=sys.stderr)
                 continue
-            # If this glob only produces non-vortex files, save the pattern
-            if not any("vortex" in os.path.basename(f) for f in expanded):
-                original_a_globs.append(arg)
             all_files.extend(expanded)
         else:
             all_files.append(arg)
@@ -152,9 +86,7 @@ def main():
 
     if not group_b:
         print("No vortex files found — outputting Group A only.", file=sys.stderr)
-        output_parts = original_a_globs if (has_literal_glob and original_a_globs) \
-                       else glob_reduce(group_a, granularity="family")
-        print(" ".join(output_parts))
+        print("\n".join(group_a))
         return
 
     # ------------------------------------------------------------------
@@ -172,35 +104,28 @@ def main():
 
     if not useful_b:
         print("No useful vortex files — outputting Group A only.", file=sys.stderr)
-        output_parts = original_a_globs if (has_literal_glob and original_a_globs) \
-                       else glob_reduce(group_a, granularity="family")
-        print(" ".join(output_parts))
+        print("\n".join(group_a))
         return
 
     # ------------------------------------------------------------------
-    # Subsample args.pct% of useful Group B files
+    # Subsample Group B
     # ------------------------------------------------------------------
-    n_subsample = max(1, round(len(useful_b) * args.pct / 100.0))
+    if args.count is not None:
+        n_subsample = min(args.count, len(useful_b))
+        label = f"--count {args.count}"
+    else:
+        n_subsample = max(1, round(len(useful_b) * args.pct / 100.0))
+        label = f"{args.pct:.4g}%"
+
     subsample_b = sorted(random.sample(useful_b, n_subsample))
-    print(f"Group B subsample ({args.pct:.4g}%): {n_subsample} / {len(useful_b)} useful files",
+    print(f"Group B subsample ({label}): {n_subsample} / {len(useful_b)} useful files",
           file=sys.stderr)
 
     # ------------------------------------------------------------------
-    # Build output
+    # Output: one path per line
     # ------------------------------------------------------------------
-    # Group A: use original glob if the user passed one that covers exactly the
-    # non-vortex files; otherwise reconstruct per-family globs.
-    if has_literal_glob and original_a_globs:
-        a_parts = original_a_globs
-    else:
-        a_parts = glob_reduce(group_a, granularity="family")
-
-    # Group B subsampled: group at run level (e.g. vortex_10_*.npz) since multiple
-    # runs exist within the vortex family.
-    b_parts = glob_reduce(subsample_b, granularity="run")
-
-    output_parts = a_parts + b_parts
-    print(" ".join(output_parts))
+    output = group_a + subsample_b
+    print("\n".join(output))
 
 
 if __name__ == "__main__":
