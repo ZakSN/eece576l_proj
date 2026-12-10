@@ -28,8 +28,6 @@ def train_model(model, loader, epoch, lr, name):
     print("Training Config:",epoch,lr)
 
     optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=0.01)
-    scheduler = optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode='min', factor=0.5, patience=20, min_lr=1e-5)
 
     model.train()
 
@@ -51,9 +49,8 @@ def train_model(model, loader, epoch, lr, name):
                 loss.backward()
                 optimizer.step()
 
-            scheduler.step(total_loss)
             if step % 10 == 0:
-                print(f"Epoch {step:03d} | Loss: {total_loss:.4f}  LR: {optimizer.param_groups[0]['lr']:.2e}")
+                print(f"Epoch {step:03d} | Loss: {total_loss:.4f}")
     except KeyboardInterrupt:
         print(f"\nInterrupted at epoch {step} — evaluating current model state...")
 

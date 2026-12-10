@@ -109,8 +109,6 @@ def print_split_counts(split):
 
 
 def train_placer(model, loader, optimizer, epochs):
-    scheduler = optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode='min', factor=0.5, patience=20, min_lr=1e-5)
     model.train()
     for epoch in range(epochs):
         total_loss = 0.0
@@ -121,14 +119,11 @@ def train_placer(model, loader, optimizer, epochs):
             loss.backward()
             optimizer.step()
             total_loss += loss.item()
-        scheduler.step(total_loss)
         if (epoch + 1) % 50 == 0 or epoch == 0:
-            print(f"  [PlacerGNN] epoch {epoch + 1:03d}/{epochs} loss {total_loss:.4f}  LR: {optimizer.param_groups[0]['lr']:.2e}")
+            print(f"  [PlacerGNN] epoch {epoch + 1:03d}/{epochs} loss {total_loss:.4f}")
 
 
 def train_router(model, loader, optimizer, epochs):
-    scheduler = optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode='min', factor=0.5, patience=20, min_lr=1e-5)
     model.train()
     for epoch in range(epochs):
         total_loss = 0.0
@@ -141,9 +136,8 @@ def train_router(model, loader, optimizer, epochs):
             loss.backward()
             optimizer.step()
             total_loss += loss.item()
-        scheduler.step(total_loss)
         if (epoch + 1) % 50 == 0 or epoch == 0:
-            print(f"  [RouterGNN] epoch {epoch + 1:03d}/{epochs} loss {total_loss:.4f}  LR: {optimizer.param_groups[0]['lr']:.2e}")
+            print(f"  [RouterGNN] epoch {epoch + 1:03d}/{epochs} loss {total_loss:.4f}")
 
 
 @torch.no_grad()

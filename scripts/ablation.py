@@ -90,8 +90,6 @@ def _select_edge_attr(batch, feat_idx):
 
 def train_model(model, loader, kind, epochs, lr, feat_idx=None):
     optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=0.01)
-    scheduler = optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode='min', factor=0.5, patience=20, min_lr=1e-5)
     model.train()
     for _ in range(1, epochs):
         total_loss = 0.0
@@ -112,7 +110,6 @@ def train_model(model, loader, kind, epochs, lr, feat_idx=None):
             loss.backward()
             optimizer.step()
             total_loss += loss.item()
-        scheduler.step(total_loss)
     model.eval()
 
 
