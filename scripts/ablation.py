@@ -1,15 +1,16 @@
 """
 Ablation experiments for the two stage models (report §4.2 and §4.3).
 
-Each experiment trains and evaluates the SAME architecture twice:
-  - the baseline configuration
-  - the ablated configuration (one component removed)
+All configs share a single stratified train/val/test split so they are
+directly comparable.  Each reports parameter count, val R², test R², MSE,
+RMSE, and MAE.
 
-...and reports, for each configuration, the number of parameters plus the
-accuracy (R², MSE, RMSE, MAE) on the validation and test sets. The two
-configs share a single stratified train/val/test split so they are comparable.
+§4.2  PlacerGNN ablations (GAT-based, num_layers=2):
+        1. Full          — learnable unknown_pos + is_placed flag (baseline)
+        2. Fixed unknown — fixed -1,-1 sentinel instead of learnable unknown_pos
+        3. No is_placed  — omit the is_placed binary node feature
+        4. MPNN          — replace GAT layers with SimpleGNNLayer (MPNN)
 
-§4.2  PlacerGNN  — ablation: removal of the global-congestion CNN.
 §4.3  RouterGNN  — ablation: removal of the local congestion windows.
      The RouterGNN experiment runs over TRUE node embeddings (the T-Graph
      coordinates), not coordinates produced by the PlacerGNN.
@@ -77,9 +78,7 @@ def train_model(model, loader, kind, epochs, lr):
         for batch in loader:
             optimizer.zero_grad()
             if kind == 'placer':
-                out = model(x=batch.x, edge_index=batch.edge_index,
-                            cmap=batch.cmap, batch=batch.batch,
-                            full_com=getattr(batch, 'full_com', None))
+                out = model(x=batch.x, edge_index=batch.edge_index)
                 pred = out[batch.u_nodes]
                 trg = batch.y[batch.u_nodes]
             else:
@@ -99,9 +98,7 @@ def evaluate(model, loader, kind):
     with torch.no_grad():
         for batch in loader:
             if kind == 'placer':
-                out = model(x=batch.x, edge_index=batch.edge_index,
-                            cmap=batch.cmap, batch=batch.batch,
-                            full_com=getattr(batch, 'full_com', None))
+                out = model(x=batch.x, edge_index=batch.edge_index)
                 p = out[batch.u_nodes]
                 t = batch.y[batch.u_nodes]
             else:
@@ -127,19 +124,20 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
         train_graphs, val_graphs, test_graphs, kind, window)
 
     if kind == 'placer':
-        # (label, use_cnn, use_gnn, gnn_passthrough, use_com)
+        # (label, learnable_unknown, use_is_placed, use_mpnn)
         configs = [
-            ('Full (GNN + CNN)',         True,  True,  False, False),
-            ('No CNN',                   False, True,  False, False),
-            ('No GNN (CNN only)',         True,  False, False, False),
-            ('Passthrough (CNN + pos)',   True,  False, True,  False),
-            ('CoM + pos',                False, False, False, True),
+            ('Full',                  True,  True,  False),
+            ('Fixed unknown (-1,-1)', False, True,  False),
+            ('No is_placed',          True,  False, False),
+            ('MPNN (not GAT)',        True,  True,  True),
         ]
         input_dim_placer = 3 + window ** 2
         def make_model(cfg):
-            return PlacerGNN(input_dim_placer, hidden_dim, K_HOP_PLACER,
-                             use_cnn=cfg[1], use_gnn=cfg[2],
-                             gnn_passthrough=cfg[3], use_com=cfg[4])
+            label, learnable_unknown, use_is_placed, use_mpnn = cfg
+            return PlacerGNN(input_dim_placer, hidden_dim, num_layers=2,
+                             learnable_unknown=learnable_unknown,
+                             use_is_placed=use_is_placed,
+                             use_mpnn=use_mpnn)
         lr = PLACER_LR
     else:
         # (label, use_window, edge_dim)

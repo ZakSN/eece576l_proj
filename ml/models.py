@@ -6,108 +6,72 @@ from layers import DownsampleCNN
 
 class PlacerGNN(nn.Module):
     '''
-    GNN that operates over a T-Graph representing a partially placed circuit
-    placed nodes are labelled with a (2D) co-ord. unplaced nodes are labelled
-    with the dummy co-ord (-1,-1). Goal is for the final node representation of
-    the unplaced nodes to be the correct 2D co-ord.
+    GNN that operates over a T-Graph representing a partially placed circuit.
+    Placed nodes are labelled with a (2D) co-ord; unplaced nodes carry (-1,-1).
+    Goal: predict the correct 2D co-ord for each unplaced node.
+
+    Args:
+        input_dim:         width of node feature vectors (coords + type_hash + cmap window)
+        hidden_dim:        GNN and MLP hidden width
+        num_layers:        number of stacked GATLayers (default 2)
+        learnable_unknown: replace -1,-1 with a learnable unknown_pos before layer 1
+                           (ablation 2: set False to use fixed -1,-1 sentinel)
+        use_is_placed:     append a 1/0 is_placed flag to the GNN input
+                           (ablation 3: set False to omit the flag)
+        use_mpnn:          use SimpleGNNLayer (MPNN) instead of GATLayer
+                           (ablation 4: set True to compare against attention)
     '''
-    def __init__(self, input_dim, hidden_dim, num_layers, use_cnn=True, use_gnn=True,
-                 gnn_passthrough=False, use_com=False):
+    def __init__(self, input_dim, hidden_dim, num_layers=2,
+                 learnable_unknown=True, use_is_placed=True, use_mpnn=False):
         super().__init__()
+        self.learnable_unknown = learnable_unknown
+        self.use_is_placed     = use_is_placed
+
+        if learnable_unknown:
+            # Learnable substitute for the -1,-1 sentinel at layer 1.
+            # Prevents out-of-range values corrupting messages while still
+            # letting multi-hop signal propagate through u_node hidden states.
+            self.unknown_pos = nn.Parameter(torch.zeros(2))
+
+        LayerClass = SimpleGNNLayer if use_mpnn else GATLayer
+        gnn_in = input_dim + (1 if use_is_placed else 0)
+
         self.layers = nn.ModuleList()
-        self.use_cnn = use_cnn
-        self.use_gnn = use_gnn
-        self.gnn_passthrough = gnn_passthrough  # skip GNN but still feed raw coords to rho
-        self.use_com = use_com                  # replace CNN with deterministic CoM of placed nodes
-        # Learnable substitute for the -1,-1 sentinel fed to unplaced nodes in
-        # layer 1. Prevents arbitrary out-of-range values corrupting messages
-        # while still letting multi-hop signal propagate through u_node hidden states.
-        self.unknown_pos = nn.Parameter(torch.zeros(2))
-
-        coord_dim = 2
-
-        # stack of GAT layers (built regardless; skipped in forward when use_gnn=False)
-        # First layer receives input_dim + 1 because forward appends is_placed flag.
-        if num_layers == 1:
-            self.layers.append(GATLayer(input_dim + 1, hidden_dim))
-        else:
-            self.layers.append(GATLayer(input_dim + 1, hidden_dim))
-            for _ in range(num_layers - 2):
-                self.layers.append(GATLayer(hidden_dim, hidden_dim))
-            self.layers.append(GATLayer(hidden_dim, hidden_dim))
-
-        if use_com:
-            rho_in = 2 + input_dim              # CoM (2D) + raw node coords
-        elif use_cnn:
-            self.cnn = DownsampleCNN()
-            if use_gnn:
-                rho_in = 133 + hidden_dim       # CNN + GNN embeddings
-            elif gnn_passthrough:
-                rho_in = 133 + input_dim        # CNN + raw node coords
-            else:
-                rho_in = 133                    # CNN only
-        else:
-            rho_in = hidden_dim                 # GNN only (use_gnn must be True)
+        self.layers.append(LayerClass(gnn_in, hidden_dim))
+        for _ in range(num_layers - 1):
+            self.layers.append(LayerClass(hidden_dim, hidden_dim))
 
         self.rho = nn.Sequential(
-            nn.Linear(rho_in, hidden_dim),
+            nn.Linear(hidden_dim, hidden_dim),
             nn.LayerNorm(hidden_dim),
             nn.ReLU(),
             nn.Linear(hidden_dim, hidden_dim),
             nn.LayerNorm(hidden_dim),
             nn.ReLU(),
-            nn.Linear(hidden_dim, coord_dim),
+            nn.Linear(hidden_dim, 2),
         )
 
-    def _center_of_mass(self, x_orig, batch):
-        """Per-graph mean of placed-node coordinates. Placed nodes have x[:,0] != -1."""
-        num_graphs = int(batch.max().item()) + 1
-        coords = x_orig[:, :2]                                 # first 2 dims are always x,y
-        placed = (coords[:, 0] != -1).float().unsqueeze(1)    # (N, 1)
-        placed_coords = coords * placed                        # zero out unplaced nodes
-        com = torch.zeros(num_graphs, 2, device=x_orig.device)
-        cnt = torch.zeros(num_graphs, 1, device=x_orig.device)
-        com.scatter_add_(0, batch.unsqueeze(1).expand(-1, 2), placed_coords)
-        cnt.scatter_add_(0, batch.unsqueeze(1), placed)
-        return com / cnt.clamp(min=1)  # (G, 2)
+    def forward(self, x, edge_index):
+        unplaced = (x[:, 0] == -1)                             # (N,) bool
 
-    def forward(self, x, edge_index, cmap, batch, full_com=None):
-        x_orig = x  # keep -1 sentinel intact for CoM detection and passthrough paths
-        if self.use_gnn:
-            # Replace -1,-1 sentinel with learned unknown_pos so layer-1 messages
-            # from unplaced nodes carry a consistent optimisable signal rather than
-            # an arbitrary out-of-range value. torch.where keeps gradients flowing
-            # to unknown_pos for all unplaced nodes simultaneously.
-            unplaced  = (x[:, 0] == -1)
-            unknown   = self.unknown_pos.unsqueeze(0).expand(x.shape[0], -1)
-            coord_in  = torch.where(unplaced.unsqueeze(1), unknown, x[:, :2])
-            is_placed = (~unplaced).float().unsqueeze(1)   # (N, 1)  1=placed 0=unplaced
-            x = torch.cat([coord_in, x[:, 2:], is_placed], dim=1)
-            for layer in self.layers:
-                x = layer(x, edge_index)
-                x = nn.functional.relu(x)
-        if self.use_com:
-            # Prefer pre-computed global CoM (shape (B,2) from dataloader);
-            # fall back to on-the-fly computation when calling on a full graph.
-            if full_com is not None:
-                com = full_com[batch]           # (N, 2)
-            else:
-                com = self._center_of_mass(x_orig, batch)[batch]
-            pred = self.rho(torch.cat([com, x_orig], dim=-1))
-        elif self.use_cnn:
-            cmap = cmap.unsqueeze(1)
-            ds = self.cnn.forward(cmap)
-            ds = ds.flatten(start_dim=1)
-            ds = ds[batch]
-            if self.use_gnn:
-                pred = self.rho(torch.cat([ds, x], dim=-1))
-            elif self.gnn_passthrough:
-                pred = self.rho(torch.cat([ds, x_orig], dim=-1))
-            else:
-                pred = self.rho(ds)
+        if self.learnable_unknown:
+            unknown  = self.unknown_pos.unsqueeze(0).expand(x.shape[0], -1)
+            coord_in = torch.where(unplaced.unsqueeze(1), unknown, x[:, :2])
         else:
-            pred = self.rho(x)
-        return pred
+            coord_in = x[:, :2]                                # pass -1,-1 as-is
+
+        if self.use_is_placed:
+            is_placed = (~unplaced).float().unsqueeze(1)       # (N, 1)
+            x_gnn = torch.cat([coord_in, x[:, 2:], is_placed], dim=1)
+        else:
+            x_gnn = torch.cat([coord_in, x[:, 2:]], dim=1)
+
+        for layer in self.layers:
+            x_gnn = layer(x_gnn, edge_index)
+            x_gnn = nn.functional.relu(x_gnn)
+
+        return self.rho(x_gnn)
+
 
 class RouterGNN(nn.Module):
     '''

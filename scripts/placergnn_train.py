@@ -37,12 +37,7 @@ def train_model(model, loader, epoch, lr, name):
         total_loss = 0
         for batch in loader:
             optimizer.zero_grad()
-            out = model(x=batch.x,
-                        edge_index=batch.edge_index,
-                        cmap=batch.cmap,
-                        batch=batch.batch,
-                        full_com=getattr(batch, 'full_com', None),
-                       )
+            out = model(x=batch.x, edge_index=batch.edge_index)
             pred = out[batch.u_nodes]
             trg  = batch.y[batch.u_nodes]
             loss = nn.MSELoss()(pred, trg)
@@ -62,12 +57,7 @@ def test_model(model, loader, name=""):
     preds, tgts = [], []
     with torch.no_grad():
         for batch in loader:
-            pred = model(x=batch.x,
-                         edge_index=batch.edge_index,
-                         cmap=batch.cmap,
-                         batch=batch.batch,
-                         full_com=getattr(batch, 'full_com', None),
-                        )
+            pred = model(x=batch.x, edge_index=batch.edge_index)
             preds.append(pred[batch.u_nodes])
             tgts.append(batch.y[batch.u_nodes])
     pred = torch.cat(preds)
@@ -79,27 +69,25 @@ def test_model(model, loader, name=""):
 def main():
     K          = 5
     hidden_dim = 32
-    num_layers = 3
+    num_layers = 2
     input_dim  = 3 + K ** 2
 
     graphs = tgraph.main(print_histo=False)
     print()
     train, validate, test = build_train_test_sets.main(graphs,
                                                        convert_to_dataset,
-                                                       k_hop=num_layers,
+                                                       k_hop=3,
                                                        K=K,
                                                       )
     print()
 
     model = PlacerGNN(input_dim, hidden_dim, num_layers)
 
-    train_model(model, train, 500, 0.01, "RouterGNN Train")
+    train_model(model, train, 500, 0.01, "PlacerGNN Train")
 
-    test_model(model, validate, "RouterGNN Validate")
+    test_model(model, validate, "PlacerGNN Validate")
 
-    test_model(model, test, "RouterGNN Test")
-
-    #test_model(simulated_annealing, test, "Annealer Test")
+    test_model(model, test, "PlacerGNN Test")
 
 if __name__ == "__main__":
     main()

@@ -56,11 +56,6 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         cmap = congestion_map.pointwise_congestion_map(zeromask, edge_index, MAX_X+1, MAX_Y+1)
         cmap = cmap[0:MAX_X,0:MAX_Y]
 
-        # Full-graph CoM of placed nodes, computed before subsampling so it
-        # always reflects the global placement context (not just the subgraph).
-        placed_mask = x[:, 0] != -1
-        full_com = x[placed_mask, :2].mean(dim=0) if placed_mask.any() else torch.zeros(2)
-
         # Append K×K local congestion windows to each node's features.
         # Uses x (unplaced nodes at -1,-1), NOT zeromask positions, so true
         # coordinates of unplaced nodes are never used for window centering.
@@ -81,8 +76,6 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
             x=x,
             edge_index=edge_index,
             u_nodes=u_nodes,
-            cmap=cmap.unsqueeze(0),
-            full_com=full_com.unsqueeze(0),  # (1, 2) → (B, 2) after batching
             y=y
         )
         dataset.append(d)

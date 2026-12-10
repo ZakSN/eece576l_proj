@@ -114,8 +114,7 @@ def train_placer(model, loader, optimizer, epochs):
         total_loss = 0.0
         for batch in loader:
             optimizer.zero_grad()
-            out = model(x=batch.x, edge_index=batch.edge_index,
-                        cmap=batch.cmap, batch=batch.batch)
+            out = model(x=batch.x, edge_index=batch.edge_index)
             loss = nn.MSELoss()(out[batch.u_nodes], batch.y[batch.u_nodes])
             loss.backward()
             optimizer.step()
@@ -178,14 +177,12 @@ def evaluate_backtoback(placer, router, graphs):
         # → extract_windows returns near-zero values, no coordinate leakage.
         x_in_w = compute_node_features(x_in, cmap, LOCAL_CONGESTION_WINDOW)
 
-        pred_coords = placer(x=x_in_w, edge_index=T.edge_index,
-                             cmap=cmap.unsqueeze(0),
-                             batch=torch.zeros(N, dtype=torch.long))
+        pred_coords = placer(x=x_in_w, edge_index=T.edge_index)
         pred_coords = pred_coords[T.u_nodes]            # [U, 2]
 
         # --- Substitute predicted coords into the graph ---
         x_completed = x_true.clone()
-        x_completed[T.u_nodes, :] = pred_coords
+        x_completed[T.u_nodes, :2] = pred_coords   # only coords; preserve type_hash col
 
         # --- Stage 2: RouterGNN predicts weights of the unlabelled edges ---
         # (base_edges are the edge indices matching u_edges)
@@ -310,7 +307,7 @@ def main():
     placer_loader = placer_convert(train, max(1, len(train) // 3), True,
                                    k_hop=K_HOP_PLACER, K=LOCAL_CONGESTION_WINDOW)
     placer = PlacerGNN(input_dim=3 + LOCAL_CONGESTION_WINDOW**2,
-                       hidden_dim=args.hidden_dim, num_layers=K_HOP_PLACER)
+                       hidden_dim=args.hidden_dim)
     placer_optimizer = optim.Adam(placer.parameters(), lr=0.01, weight_decay=0.01)
     train_placer(placer, placer_loader, placer_optimizer, args.epochs)
 
