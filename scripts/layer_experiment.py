@@ -63,24 +63,26 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
         n_params = count_params(model)
         feat_idx = list(range(10)) if kind == 'router' else None
         train_model(model, train_loader, kind, epochs, lr, feat_idx=feat_idx)
-        val_m  = evaluate(model, val_loader,  kind, feat_idx=feat_idx)
-        test_m = evaluate(model, test_loader, kind, feat_idx=feat_idx)
+        train_m = evaluate(model, train_loader, kind, feat_idx=feat_idx)
+        val_m   = evaluate(model, val_loader,   kind, feat_idx=feat_idx)
+        test_m  = evaluate(model, test_loader,  kind, feat_idx=feat_idx)
         results.append({'name': label, 'params': n_params,
+                        'train_r2': train_m['r2'],
                         'val_r2': val_m['r2'], 'test_r2': test_m['r2'],
                         'test_mse': test_m['mse'], 'test_rmse': test_m['rmse'],
                         'test_mae': test_m['mae']})
-        print(f"  [{label}] params={n_params:,}  val R²={val_m['r2']:.4f}  "
-              f"test R²={test_m['r2']:.4f}  test MSE={test_m['mse']:.4f}", flush=True)
+        print(f"  [{label}] params={n_params:,}  train R²={train_m['r2']:.4f}  "
+              f"val R²={val_m['r2']:.4f}  test R²={test_m['r2']:.4f}", flush=True)
 
     print()
     print(f"=== {kind.upper()}GNN layer experiment — {len(test_graphs)} test graphs ===")
-    hdr = (f"{'Layer':8} {'Parameters':>14} {'Val R²':>9} {'Test R²':>9} "
+    hdr = (f"{'Layer':8} {'Parameters':>14} {'Train R²':>10} {'Val R²':>9} {'Test R²':>9} "
            f"{'Test MSE':>12} {'Test RMSE':>11} {'Test MAE':>10}")
     print(hdr)
     print("-" * len(hdr))
     for r in results:
-        print(f"{r['name']:8} {r['params']:>14,} {r['val_r2']:>9.4f} "
-              f"{r['test_r2']:>9.4f} {r['test_mse']:>12.4f} "
+        print(f"{r['name']:8} {r['params']:>14,} {r['train_r2']:>10.4f} "
+              f"{r['val_r2']:>9.4f} {r['test_r2']:>9.4f} {r['test_mse']:>12.4f} "
               f"{r['test_rmse']:>11.4f} {r['test_mae']:>10.4f}")
     print()
     return results

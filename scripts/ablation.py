@@ -142,7 +142,7 @@ def evaluate(model, loader, kind, feat_idx=None):
             'mae': float(MeanAbsoluteError()(pred, tgt))}
 
 
-def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
+def run_experiment(kind, graphs, seed, epochs, hidden_dim, window, layer_type='gat'):
     train_graphs, val_graphs, test_graphs = stratified_split(graphs, seed=seed)
     train_loader, val_loader, test_loader = build_loaders(
         train_graphs, val_graphs, test_graphs, kind, window)
@@ -159,7 +159,8 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
             label, learnable_unknown, use_is_placed = cfg
             return PlacerGNN(input_dim_placer, hidden_dim, num_layers=2,
                              learnable_unknown=learnable_unknown,
-                             use_is_placed=use_is_placed)
+                             use_is_placed=use_is_placed,
+                             layer_type=layer_type)
         lr = PLACER_LR
     else:
         # Edge feature layout (10D):
@@ -176,7 +177,8 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
             _, use_window, feat_idx = cfg
             edge_dim = len(feat_idx) if feat_idx else 0
             return RouterGNN(3 + window**2, hidden_dim,
-                             K_HOP_ROUTER, use_window=use_window, edge_dim=edge_dim)
+                             K_HOP_ROUTER, use_window=use_window, edge_dim=edge_dim,
+                             layer_type=layer_type)
         lr = ROUTER_LR
 
     results = []
@@ -197,7 +199,7 @@ def run_experiment(kind, graphs, seed, epochs, hidden_dim, window):
               f"test R²={test_m['r2']:.4f}  test MSE={test_m['mse']:.4f}", flush=True)
 
     print()
-    print(f"=== {kind.upper()}GNN — {len(test_graphs)} test graphs ===")
+    print(f"=== {kind.upper()}GNN [{layer_type.upper()}] — {len(test_graphs)} test graphs ===")
     hdr = f"{'Configuration':28} {'Parameters':>14} {'Val R²':>9} {'Test R²':>9} {'Test MSE':>12} {'Test RMSE':>11}"
     print(hdr)
     print("-" * len(hdr))
@@ -217,6 +219,8 @@ def main():
     parser.add_argument('--hidden-dim', type=int, default=32)
     parser.add_argument('--window', type=int, default=LOCAL_CONGESTION_WINDOW,
                         help='Local congestion window size K (router)')
+    parser.add_argument('--layer-type', choices=['gat', 'gcn', 'mpnn'], default='gat',
+                        help='GNN layer type to use across all configs (default: gat)')
     args = parser.parse_args()
 
     # Load graphs, dropping graphs with no labelled base edges
@@ -230,10 +234,10 @@ def main():
 
     if args.model in ('placer', 'both'):
         run_experiment('placer', graphs, args.seed, args.epochs,
-                        args.hidden_dim, args.window)
+                        args.hidden_dim, args.window, args.layer_type)
     if args.model in ('router', 'both'):
         run_experiment('router', graphs, args.seed, args.epochs,
-                        args.hidden_dim, args.window)
+                        args.hidden_dim, args.window, args.layer_type)
 
 
 if __name__ == '__main__':
