@@ -226,16 +226,21 @@ def main():
     print()
 
     input_dim = 3 + WINDOW_K ** 2
+    feat_idx  = list(range(ROUTER_EDGE_DIM))
     model = RouterGNN(input_dim=input_dim, hidden_dim=args.hidden_dim,
-                      num_layers=ROUTER_K_HOP)
+                      num_layers=ROUTER_K_HOP, edge_dim=ROUTER_EDGE_DIM)
 
     print(f"Training RouterGNN ({args.epochs} epochs, lr={ROUTER_LR})")
-    train(model, train_loader, epochs=args.epochs, lr=ROUTER_LR, verbose=True)
+    train(model, train_loader, epochs=args.epochs, lr=ROUTER_LR,
+          feat_idx=feat_idx, verbose=True)
     print()
 
-    report(evaluate(model, train_loader, verbose=True), "RouterGNN Train")
-    report(evaluate(model, val_loader,   verbose=True), "RouterGNN Val")
-    report(evaluate(model, test_loader,  verbose=True), "RouterGNN Test")
+    report(evaluate(model, train_loader, feat_idx=feat_idx, verbose=True),
+           "RouterGNN Train")
+    report(evaluate(model, val_loader,   feat_idx=feat_idx, verbose=True),
+           "RouterGNN Val")
+    report(evaluate(model, test_loader,  feat_idx=feat_idx, verbose=True),
+           "RouterGNN Test")
 
     print("--- Manhattan baseline ---")
     report(evaluate(two_pin_manhattan_wl_pred, test_loader, verbose=True),
