@@ -109,11 +109,12 @@ def train(model, loader, epochs=PLACER_EPOCHS, lr=PLACER_LR, verbose=True):
 
 # ── Evaluation ────────────────────────────────────────────────────────────
 
-def evaluate(model, loader, verbose=False):
+def evaluate(model, loader, verbose=False, name=""):
     """Evaluate PlacerGNN on a DataLoader.
 
-    Returns dict {r2, mse, rmse, mae}.  When verbose=True, also prints
-    metrics and a sample of target / predicted coordinates.
+    Returns dict {r2, mse, rmse, mae}.  When verbose=True, prints a
+    formatted section with metrics and sample target/predicted coordinates.
+    name sets the section header (only shown when verbose=True).
     """
     model.eval()
     preds, tgts = [], []
@@ -133,28 +134,24 @@ def evaluate(model, loader, verbose=False):
     r2   = float(R2Score()(flat_pred, flat_tgt))
 
     if verbose:
-        print(f"R²:   {r2:.4f}")
-        print(f"MSE:  {mse:.4f}")
-        print(f"RMSE: {rmse:.4f}")
-        print(f"MAE:  {mae:.4f}")
-        print("Some Targets:")
-        print(tgt[:3])
-        print("Some Predictions:")
-        print(pred[:3])
+        sep = '─' * 44
+        print(sep)
+        if name:
+            print(f"  {name}")
+            print(sep)
+        print(f"  R²:   {r2:>10.4f}")
+        print(f"  MSE:  {mse:>10.4f}")
+        print(f"  RMSE: {rmse:>10.4f}")
+        print(f"  MAE:  {mae:>10.4f}")
+        print("  Some Targets:")
+        for row in tgt[:3]:
+            print(f"    {row.tolist()}")
+        print("  Some Predictions:")
+        for row in pred[:3]:
+            print(f"    {[round(v, 2) for v in row.tolist()]}")
         print()
 
     return {'r2': r2, 'mse': mse, 'rmse': rmse, 'mae': mae}
-
-
-def report(metrics, name=""):
-    """Pretty-print a metrics dict returned by evaluate()."""
-    if name:
-        print(f"{name} Accuracy:")
-    print(f"R²:   {metrics['r2']:.4f}")
-    print(f"MSE:  {metrics['mse']:.4f}")
-    print(f"RMSE: {metrics['rmse']:.4f}")
-    print(f"MAE:  {metrics['mae']:.4f}")
-    print()
 
 
 # ── CLI entry point ───────────────────────────────────────────────────────
@@ -198,9 +195,9 @@ def main():
     train(model, train_loader, epochs=args.epochs, lr=PLACER_LR, verbose=True)
     print()
 
-    report(evaluate(model, train_loader, verbose=True), "PlacerGNN Train")
-    report(evaluate(model, val_loader,   verbose=True), "PlacerGNN Val")
-    report(evaluate(model, test_loader,  verbose=True), "PlacerGNN Test")
+    evaluate(model, train_loader, verbose=True, name="PlacerGNN Train")
+    evaluate(model, val_loader,   verbose=True, name="PlacerGNN Val")
+    evaluate(model, test_loader,  verbose=True, name="PlacerGNN Test")
 
 
 if __name__ == '__main__':

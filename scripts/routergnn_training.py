@@ -130,14 +130,15 @@ def train(model, loader, epochs=ROUTER_EPOCHS, lr=ROUTER_LR,
 
 # ── Evaluation ────────────────────────────────────────────────────────────
 
-def evaluate(model, loader, feat_idx=None, verbose=False):
+def evaluate(model, loader, feat_idx=None, verbose=False, name=""):
     """Evaluate RouterGNN (or the Manhattan baseline) on a DataLoader.
 
     Handles both learned models (nn.Module, with per-graph denormalisation)
     and the Manhattan baseline (plain callable, no denorm).
 
-    Returns dict {r2, mse, rmse, mae}.  verbose=True also prints metrics and
-    sample targets / predictions.
+    Returns dict {r2, mse, rmse, mae}.  When verbose=True, prints a
+    formatted section with metrics and sample targets/predictions.
+    name sets the section header (only shown when verbose=True).
     """
     is_learned = isinstance(model, nn.Module)
     if is_learned:
@@ -167,28 +168,22 @@ def evaluate(model, loader, feat_idx=None, verbose=False):
     r2   = float(R2Score()(pred, tgt))
 
     if verbose:
-        print(f"R²:   {r2:.4f}")
-        print(f"MSE:  {mse:.4f}")
-        print(f"RMSE: {rmse:.4f}")
-        print(f"MAE:  {mae:.4f}")
-        print("Some Targets:")
-        print(tgt[:5])
-        print("Some Predictions:")
-        print(pred[:5])
+        sep = '─' * 44
+        print(sep)
+        if name:
+            print(f"  {name}")
+            print(sep)
+        print(f"  R²:   {r2:>10.4f}")
+        print(f"  MSE:  {mse:>10.4f}")
+        print(f"  RMSE: {rmse:>10.4f}")
+        print(f"  MAE:  {mae:>10.4f}")
+        print("  Some Targets:")
+        print(f"    {tgt[:5].tolist()}")
+        print("  Some Predictions:")
+        print(f"    {[round(v, 2) for v in pred[:5].tolist()]}")
         print()
 
     return {'r2': r2, 'mse': mse, 'rmse': rmse, 'mae': mae}
-
-
-def report(metrics, name=""):
-    """Pretty-print a metrics dict returned by evaluate()."""
-    if name:
-        print(f"{name} Accuracy:")
-    print(f"R²:   {metrics['r2']:.4f}")
-    print(f"MSE:  {metrics['mse']:.4f}")
-    print(f"RMSE: {metrics['rmse']:.4f}")
-    print(f"MAE:  {metrics['mae']:.4f}")
-    print()
 
 
 # ── CLI entry point ───────────────────────────────────────────────────────
@@ -235,16 +230,14 @@ def main():
           feat_idx=feat_idx, verbose=True)
     print()
 
-    report(evaluate(model, train_loader, feat_idx=feat_idx, verbose=True),
-           "RouterGNN Train")
-    report(evaluate(model, val_loader,   feat_idx=feat_idx, verbose=True),
-           "RouterGNN Val")
-    report(evaluate(model, test_loader,  feat_idx=feat_idx, verbose=True),
-           "RouterGNN Test")
-
-    print("--- Manhattan baseline ---")
-    report(evaluate(two_pin_manhattan_wl_pred, test_loader, verbose=True),
-           "Manhattan Test")
+    evaluate(model, train_loader, feat_idx=feat_idx, verbose=True,
+             name="RouterGNN Train")
+    evaluate(model, val_loader,   feat_idx=feat_idx, verbose=True,
+             name="RouterGNN Val")
+    evaluate(model, test_loader,  feat_idx=feat_idx, verbose=True,
+             name="RouterGNN Test")
+    evaluate(two_pin_manhattan_wl_pred, test_loader, verbose=True,
+             name="Manhattan Baseline (Test)")
 
 
 if __name__ == '__main__':
