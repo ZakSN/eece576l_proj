@@ -36,6 +36,7 @@ import placergnn_dataprep
 from data_split import stratified_split, print_split_counts
 from config import (
     HIDDEN_DIM, WINDOW_K,
+    MAX_X, MAX_Y,
     PLACER_LR, PLACER_EPOCHS, PLACER_K_HOP,
 )
 
@@ -121,8 +122,18 @@ def evaluate(model, loader, verbose=False, name=""):
     with torch.no_grad():
         for batch in loader:
             out = model(x=batch.x, edge_index=batch.edge_index)
-            preds.append(out[batch.u_nodes])
-            tgts.append(batch.y[batch.u_nodes])
+            p = out[batch.u_nodes]
+            t = batch.y[batch.u_nodes]
+            # Denormalise using per-graph stats stored in GraphData
+            c_mean = batch.coord_mean[batch.u_nodes]   # (U, 2)
+            c_std  = batch.coord_std[batch.u_nodes]    # (U, 2)
+            p = p * c_std + c_mean
+            t = t * c_std + c_mean
+            # Clamp predictions to valid chip coordinate range
+            p[:, 0] = p[:, 0].clamp(0, MAX_X)
+            p[:, 1] = p[:, 1].clamp(0, MAX_Y)
+            preds.append(p)
+            tgts.append(t)
     pred = torch.cat(preds)
     tgt  = torch.cat(tgts)
 

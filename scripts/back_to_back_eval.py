@@ -80,9 +80,22 @@ def evaluate_backtoback(placer, router, graphs):
             zeromask, T.edge_index, MAX_X + 1, MAX_Y + 1)
         cmap_pl = cmap_pl[0:MAX_X, 0:MAX_Y]
 
-        x_in_w      = compute_node_features(x_in, cmap_pl, WINDOW_K)
+        x_in_w = compute_node_features(x_in, cmap_pl, WINDOW_K)
+
+        # Normalise coordinate columns to match placergnn_dataprep's transform.
+        # Window features (computed above from raw coords) are left unchanged.
+        pl_mask    = x_in_w[:, 0] != -1
+        coord_mean = x_in_w[pl_mask, :2].mean(dim=0)
+        coord_std  = x_in_w[pl_mask, :2].std(dim=0).clamp(min=1e-3)
+        x_in_w = x_in_w.clone()
+        x_in_w[pl_mask,  :2] = (x_in_w[pl_mask, :2] - coord_mean) / coord_std
+        x_in_w[~pl_mask, :2] = -5.0
+
         pred_coords = placer(x=x_in_w, edge_index=T.edge_index)
-        pred_coords = pred_coords[T.u_nodes]   # (U, 2)
+        pred_coords = pred_coords[T.u_nodes]                    # (U, 2), normalised
+        pred_coords = pred_coords * coord_std + coord_mean      # denormalise
+        pred_coords[:, 0] = pred_coords[:, 0].clamp(0, MAX_X)
+        pred_coords[:, 1] = pred_coords[:, 1].clamp(0, MAX_Y)
 
         # Substitute predicted coords; leave type_hash column untouched
         x_completed = x_true.clone()

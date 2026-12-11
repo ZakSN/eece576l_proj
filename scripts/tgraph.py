@@ -6,7 +6,7 @@ import argparse
 
 class TGraph:
     def __init__(self, graph):
-        print("Loading Graph From",graph)
+        print(f"\rLoading Graph From {graph}", end='', flush=True)
         self.load_graph(graph)
         self.graph = graph
 

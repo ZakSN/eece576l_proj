@@ -72,11 +72,34 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         if subset is not None:
             y = y[subset]
 
+        # Per-graph coordinate normalisation (mirrors RouterGNN's per-graph y
+        # normalisation).  Window features are already appended above and use
+        # raw coordinates for cmap indexing — only the coord columns (0,1) are
+        # changed here.  Placed nodes are identified by the -1,-1 sentinel so
+        # this does not depend on the is_placed feature.
+        placed_mask = x[:, 0] != -1
+        coord_mean  = x[placed_mask, :2].mean(dim=0)
+        coord_std   = x[placed_mask, :2].std(dim=0).clamp(min=1e-3)
+
+        x = x.clone()
+        x[placed_mask,  :2] = (x[placed_mask, :2] - coord_mean) / coord_std
+        x[~placed_mask, :2] = -5.0   # fixed out-of-range sentinel in normalised space
+
+        y_norm = (y - coord_mean) / coord_std   # (N, 2)
+
+        # Expand to per-node tensors so DataLoader can batch them correctly,
+        # matching the pattern used for y_mean_e / y_std_e in routergnn_dataprep.
+        N = x.shape[0]
+        coord_mean_n = coord_mean.unsqueeze(0).expand(N, -1).contiguous()  # (N, 2)
+        coord_std_n  = coord_std.unsqueeze(0).expand(N, -1).contiguous()   # (N, 2)
+
         d = GraphData(
             x=x,
             edge_index=edge_index,
             u_nodes=u_nodes,
-            y=y
+            y=y_norm,
+            coord_mean=coord_mean_n,
+            coord_std=coord_std_n,
         )
         dataset.append(d)
     print()
