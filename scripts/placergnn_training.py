@@ -31,7 +31,7 @@ from models import PlacerGNN
 sys.path.pop(0)
 
 sys.path.insert(0, os.path.join(_ROOT, 'classical'))
-from khop_placed_mean import khop_placed_mean_pred
+from khop_placed_mean import khop_placed_mean_pred, make_khop_pred
 sys.path.pop(0)
 
 sys.path.insert(0, _DIR)
@@ -214,8 +214,9 @@ def main():
     evaluate(model, train_loader, verbose=True, name="PlacerGNN Train")
     evaluate(model, val_loader,   verbose=True, name="PlacerGNN Val")
     evaluate(model, test_loader,  verbose=True, name="PlacerGNN Test")
-    evaluate(khop_placed_mean_pred, test_loader, verbose=True,
-             name="2-hop Placed Mean Baseline (Test)")
+    for k in [1, 2, 3]:
+        evaluate(make_khop_pred(k), test_loader, verbose=True,
+                 name=f"{k}-hop Placed Mean Baseline (Test)")
 
 
 if __name__ == '__main__':

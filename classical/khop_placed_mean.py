@@ -62,3 +62,11 @@ def khop_placed_mean_pred(x, edge_index, k=2, **kwargs):
         preds[u] = x[placed_nbrs, :2].mean(dim=0) if placed_nbrs else fallback
 
     return preds
+
+
+def make_khop_pred(k):
+    """Return a callable with the PlacerGNN.forward signature fixed at hop k."""
+    def _pred(x, edge_index, **kwargs):
+        return khop_placed_mean_pred(x, edge_index, k=k, **kwargs)
+    _pred.__name__ = f"{k}_hop_placed_mean_pred"
+    return _pred
