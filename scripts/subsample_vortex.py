@@ -22,6 +22,9 @@ import random
 import numpy as np
 import argparse
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from data_split import family_of
+
 
 # ---------------------------------------------------------------------------
 # Usefulness check
@@ -78,8 +81,8 @@ def main():
     # ------------------------------------------------------------------
     # Split into Group A (no "vortex") and Group B ("vortex")
     # ------------------------------------------------------------------
-    group_a = [f for f in all_files if "vortex" not in os.path.basename(f)]
-    group_b = [f for f in all_files if "vortex"     in os.path.basename(f)]
+    group_a = [f for f in all_files if family_of(f) != 'vortex']
+    group_b = [f for f in all_files if family_of(f) == 'vortex']
 
     print(f"Group A (non-vortex): {len(group_a)} files", file=sys.stderr)
     print(f"Group B    (vortex) : {len(group_b)} files", file=sys.stderr)
