@@ -30,16 +30,18 @@ class PlacerGNN(nn.Module):
     '''
     def __init__(self, input_dim, hidden_dim, num_layers=2,
                  learnable_unknown=True, use_is_placed=True, use_window=True,
-                 layer_type='gat'):
+                 hop_init=False, layer_type='gat'):
         super().__init__()
         self.learnable_unknown = learnable_unknown
         self.use_is_placed     = use_is_placed
         self.use_window        = use_window
+        self.hop_init          = hop_init
 
-        if learnable_unknown:
+        if learnable_unknown and not hop_init:
             # Learnable substitute for the unplaced sentinel at layer 1.
             # Prevents out-of-range values corrupting messages while still
             # letting multi-hop signal propagate through u_node hidden states.
+            # Not needed when hop_init=True (1-hop mean is used instead).
             self.unknown_pos = nn.Parameter(torch.zeros(2))
 
         # With use_window=False, drop congestion-window columns (3+); keep
@@ -67,7 +69,26 @@ class PlacerGNN(nn.Module):
         # Sentinel after coord normalisation is -5.0; use threshold to detect.
         unplaced = (x[:, 0] < -4.0)                           # (N,) bool
 
-        if self.learnable_unknown:
+        if self.hop_init:
+            # Initialise each unplaced node's coordinate to the mean of its
+            # 1-hop placed neighbours (undirected).  Falls back to 0.0
+            # (normalised per-graph mean) when no placed neighbours exist.
+            placed = ~unplaced
+            src = torch.cat([edge_index[0], edge_index[1]])
+            dst = torch.cat([edge_index[1], edge_index[0]])
+            placed_src  = placed[src]
+            p_src, p_dst = src[placed_src], dst[placed_src]
+            N = x.shape[0]
+            coord_sum = torch.zeros(N, 2, dtype=x.dtype, device=x.device)
+            coord_sum.scatter_add_(0, p_dst.unsqueeze(1).expand(-1, 2),
+                                   x[p_src, :2])
+            count = torch.zeros(N, dtype=x.dtype, device=x.device)
+            count.scatter_add_(0, p_dst,
+                               torch.ones(p_src.shape[0], dtype=x.dtype,
+                                          device=x.device))
+            hop_mean = coord_sum / count.clamp(min=1).unsqueeze(1)
+            coord_in = torch.where(unplaced.unsqueeze(1), hop_mean, x[:, :2])
+        elif self.learnable_unknown:
             unknown  = self.unknown_pos.unsqueeze(0).expand(x.shape[0], -1)
             coord_in = torch.where(unplaced.unsqueeze(1), unknown, x[:, :2])
         else:
