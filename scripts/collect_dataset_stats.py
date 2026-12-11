@@ -20,7 +20,7 @@ def compute_stats(graph):
     wl = adj.data
     min_wl = np.min(wl)
     max_wl = np.max(wl)
-    med_wl = np.median(wl)
+    med_wl = np.median(wl[wl != 0])
 
     out_degrees = np.diff(adj.indptr)
     fanout = np.mean(out_degrees)
