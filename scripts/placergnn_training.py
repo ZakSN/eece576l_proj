@@ -30,6 +30,10 @@ sys.path.insert(0, os.path.join(_ROOT, 'ml'))
 from models import PlacerGNN
 sys.path.pop(0)
 
+sys.path.insert(0, os.path.join(_ROOT, 'classical'))
+from khop_placed_mean import khop_placed_mean_pred
+sys.path.pop(0)
+
 sys.path.insert(0, _DIR)
 import tgraph
 import placergnn_dataprep
@@ -117,7 +121,8 @@ def evaluate(model, loader, verbose=False, name=""):
     formatted section with metrics and sample target/predicted coordinates.
     name sets the section header (only shown when verbose=True).
     """
-    model.eval()
+    if isinstance(model, nn.Module):
+        model.eval()
     preds, tgts = [], []
     with torch.no_grad():
         for batch in loader:
@@ -209,6 +214,8 @@ def main():
     evaluate(model, train_loader, verbose=True, name="PlacerGNN Train")
     evaluate(model, val_loader,   verbose=True, name="PlacerGNN Val")
     evaluate(model, test_loader,  verbose=True, name="PlacerGNN Test")
+    evaluate(khop_placed_mean_pred, test_loader, verbose=True,
+             name="2-hop Placed Mean Baseline (Test)")
 
 
 if __name__ == '__main__':

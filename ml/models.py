@@ -29,18 +29,24 @@ class PlacerGNN(nn.Module):
         layer_type:        message-passing layer — 'gat' (default) | 'gcn' | 'mpnn'
     '''
     def __init__(self, input_dim, hidden_dim, num_layers=2,
-                 learnable_unknown=True, use_is_placed=True, layer_type='gat'):
+                 learnable_unknown=True, use_is_placed=True, use_window=True,
+                 layer_type='gat'):
         super().__init__()
         self.learnable_unknown = learnable_unknown
         self.use_is_placed     = use_is_placed
+        self.use_window        = use_window
 
         if learnable_unknown:
-            # Learnable substitute for the -1,-1 sentinel at layer 1.
+            # Learnable substitute for the unplaced sentinel at layer 1.
             # Prevents out-of-range values corrupting messages while still
             # letting multi-hop signal propagate through u_node hidden states.
             self.unknown_pos = nn.Parameter(torch.zeros(2))
 
-        gnn_in = input_dim + (1 if use_is_placed else 0)
+        # With use_window=False, drop congestion-window columns (3+); keep
+        # only coords (2) + type_hash (1).  input_dim is always the full width
+        # so the same DataLoader works for both settings.
+        gnn_in = input_dim if use_window else 3
+        gnn_in += (1 if use_is_placed else 0)
 
         self.layers = nn.ModuleList()
         self.layers.append(_make_layer(layer_type, gnn_in, hidden_dim))
@@ -58,19 +64,23 @@ class PlacerGNN(nn.Module):
         )
 
     def forward(self, x, edge_index):
-        unplaced = (x[:, 0] == -1)                             # (N,) bool
+        # Sentinel after coord normalisation is -5.0; use threshold to detect.
+        unplaced = (x[:, 0] < -4.0)                           # (N,) bool
 
         if self.learnable_unknown:
             unknown  = self.unknown_pos.unsqueeze(0).expand(x.shape[0], -1)
             coord_in = torch.where(unplaced.unsqueeze(1), unknown, x[:, :2])
         else:
-            coord_in = x[:, :2]                                # pass -1,-1 as-is
+            coord_in = x[:, :2]
+
+        # type_hash only (col 2) when windows are off; type_hash + windows otherwise
+        feat = x[:, 2:] if self.use_window else x[:, 2:3]
 
         if self.use_is_placed:
             is_placed = (~unplaced).float().unsqueeze(1)       # (N, 1)
-            x_gnn = torch.cat([coord_in, x[:, 2:], is_placed], dim=1)
+            x_gnn = torch.cat([coord_in, feat, is_placed], dim=1)
         else:
-            x_gnn = torch.cat([coord_in, x[:, 2:]], dim=1)
+            x_gnn = torch.cat([coord_in, feat], dim=1)
 
         for layer in self.layers:
             x_gnn = layer(x_gnn, edge_index)

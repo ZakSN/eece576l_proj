@@ -79,7 +79,7 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
         # this does not depend on the is_placed feature.
         placed_mask = x[:, 0] != -1
         coord_mean  = x[placed_mask, :2].mean(dim=0)
-        coord_std   = x[placed_mask, :2].std(dim=0).clamp(min=1e-3)
+        coord_std   = x[placed_mask, :2].std(dim=0).nan_to_num(nan=1.0).clamp(min=1e-3)
 
         x = x.clone()
         x[placed_mask,  :2] = (x[placed_mask, :2] - coord_mean) / coord_std

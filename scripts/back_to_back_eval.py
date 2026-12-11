@@ -86,7 +86,7 @@ def evaluate_backtoback(placer, router, graphs):
         # Window features (computed above from raw coords) are left unchanged.
         pl_mask    = x_in_w[:, 0] != -1
         coord_mean = x_in_w[pl_mask, :2].mean(dim=0)
-        coord_std  = x_in_w[pl_mask, :2].std(dim=0).clamp(min=1e-3)
+        coord_std  = x_in_w[pl_mask, :2].std(dim=0).nan_to_num(nan=1.0).clamp(min=1e-3)
         x_in_w = x_in_w.clone()
         x_in_w[pl_mask,  :2] = (x_in_w[pl_mask, :2] - coord_mean) / coord_std
         x_in_w[~pl_mask, :2] = -5.0
