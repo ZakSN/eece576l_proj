@@ -106,7 +106,7 @@ def evaluate_backtoback(placer, router, graphs):
                     edge=target_edge_index,
                     edge_attr=edge_attr_r,
                     target_edge_attr=target_edge_attr_r)
-        wl = wl * wl_std + wl_mean
+        wl = routergnn_training.denorm_clamp(wl, wl_std, wl_mean)
 
         # Build the completed timing graph (true weights + predicted base edges)
         weights = T.edge_weights.clone()

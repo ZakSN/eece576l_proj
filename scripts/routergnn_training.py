@@ -94,6 +94,18 @@ def make_loaders(graphs, seed, window=WINDOW_K):
                                    window=window)
 
 
+# ── Denormalisation ───────────────────────────────────────────────────────
+
+def denorm_clamp(pred, y_std, y_mean):
+    """Denormalise and clamp RouterGNN predictions to non-negative values.
+
+    RouterGNN trains in per-graph normalised space; this reverses that
+    normalisation and enforces the physical constraint that wirelengths
+    cannot be negative.
+    """
+    return (pred * y_std + y_mean).clamp(min=0)
+
+
 # ── Training loop ─────────────────────────────────────────────────────────
 
 def train(model, loader, epochs=ROUTER_EPOCHS, lr=ROUTER_LR,
@@ -154,7 +166,7 @@ def evaluate(model, loader, feat_idx=None, verbose=False, name=""):
                         target_edge_attr=_select_edge_attr(batch, feat_idx))
             pred = out.squeeze()
             if is_learned and hasattr(batch, 'y_std'):
-                pred = pred * batch.y_std + batch.y_mean
+                pred = denorm_clamp(pred, batch.y_std, batch.y_mean)
             tgt = getattr(batch, 'y_raw', batch.y)
             preds.append(pred)
             tgts.append(tgt)
