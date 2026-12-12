@@ -5,27 +5,27 @@ The dataset is submitted seperately.
 For the below commands assume all datafiles are located in `${GRAPHS}`.
 To recreate the experiments/data tables, run these commands from repo root.
 
-# Table 1 -- dataset statistics:
+### Table 1 -- dataset statistics:
 ```
 python3 scripts/collect_dataset_stats.py ${GRAPHS}/*
 ```
 
-# Table 3 -- timing failure prediction
+### Table 3 -- timing failure prediction
 ```
 python3 scripts/back_to_back_eval.py --classical ${GRAPHS}/* # Very slow
 ```
 
-# Table 4 -- Stage 2 ablations:
+### Table 4 -- Stage 2 ablations:
 ```
 python3 scripts/ablation.py --model=router ${GRAPHs}/* # Very slow
 ```
 
-# Table 5 -- Comparison of graph layers:
+### Table 5 -- Comparison of graph layers:
 ```
 python3 scripts/layer_experiment --model=router ${GRAPHS}/* # very slow
 ```
 
-# Table 6 -- test accuracy by distribution:
+### Table 6 -- test accuracy by distribution:
 
 row 1 -- fast:
 ```
