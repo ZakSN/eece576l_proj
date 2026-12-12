@@ -169,8 +169,11 @@ def convert_to_dataset(datalist, batch_size, shuffle, **kwargs):
 
         # Per-graph target normalisation so edge weights are comparable across
         # graph families (vortex delays are ~3-5x larger than small benchmarks).
-        y_mean = y.mean()
-        y_std  = y.std().nan_to_num(nan=1.0).clamp(min=1e-3)
+        # Statistics are derived from labelled (non-base) edges to avoid leaking
+        # ground-truth target information into the normalisation parameters.
+        labelled_w = datapoint.edge_weights[datapoint.other_edges]
+        y_mean = labelled_w.mean()
+        y_std  = labelled_w.std().nan_to_num(nan=1.0).clamp(min=1e-3)
         y_norm = (y - y_mean) / y_std
         # Expand scalars to per-edge tensors so DataLoader can batch them.
         y_mean_e = torch.full((y.shape[0],), y_mean.item())

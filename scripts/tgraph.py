@@ -50,8 +50,14 @@ class TGraph:
         # Column layout: [site_x, site_y, site_type_hash]
         # Normalise coordinates by subtracting per-axis min; normalise the
         # type hash (int16, range 0-32766) to [0, 1].
+        # coord_min is derived from placed nodes only to avoid leaking true
+        # coordinates of unplaced nodes into the edge boundary-crossing features.
         coords = self.x[:, :2]
-        mins = coords.min(dim=0).values
+        placed_mask = torch.ones(coords.shape[0], dtype=torch.bool)
+        if self.u_nodes.shape[0] > 0:
+            placed_mask[self.u_nodes] = False
+        placed_coords = coords[placed_mask] if placed_mask.any() else coords
+        mins = placed_coords.min(dim=0).values
         self.coord_min = mins          # absolute (x, y) of the graph's origin, for dataprep
         type_hash = self.x[:, 2:3] / 32767.0
         self.x = torch.cat([coords - mins, type_hash], dim=1)  # (N, 3)

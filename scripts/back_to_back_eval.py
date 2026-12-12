@@ -96,9 +96,11 @@ def _route_gnn(router, T, x_completed):
     coord_min_x       = float(getattr(T, 'coord_min', torch.zeros(2))[0])
     target_edge_attr_r = compute_edge_attr(x_completed, target_edge_index,
                                            cmap_rt, coord_min_x=coord_min_x)
-    target_weights = T.edge_weights[T.base_edges]
-    wl_mean = target_weights.mean()
-    wl_std  = target_weights.std().nan_to_num(nan=1.0).clamp(min=1e-3)
+    # Use labelled edge statistics for denormalisation — same convention as
+    # routergnn_dataprep — to avoid leaking true target values at inference time.
+    labelled_w = T.edge_weights[T.other_edges]
+    wl_mean = labelled_w.mean()
+    wl_std  = labelled_w.std().nan_to_num(nan=1.0).clamp(min=1e-3)
 
     wl = router(x=x_r, edge_index=T.edge_index,
                 edge=target_edge_index,
