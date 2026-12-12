@@ -293,17 +293,26 @@ def _quadrants(rows):
     return A1, A2, B1, B2
 
 
+def _balanced_acc(A1, A2, B1, B2):
+    tpr = A1 / (A1 + A2) if (A1 + A2) > 0 else None   # sensitivity
+    tnr = B2 / (B2 + B1) if (B2 + B1) > 0 else None   # specificity
+    if tpr is None or tnr is None:
+        return None
+    return 50.0 * (tpr + tnr)                          # as a percentage
+
+
 def _table_row(label, rows):
     n          = len(rows)
     r2_all     = _r2([r['pred_lp'] for r in rows], [r['true_lp'] for r in rows])
     A1, A2, B1, B2 = _quadrants(rows)
-    crit_acc   = 100.0 * (A1 + B2) / n if n else 0.0
+    bal_acc    = _balanced_acc(A1, A2, B1, B2)
     a1_rows    = [r for r in rows if r['true_lp_has_pred_edges'] and r['pred_lp_has_pred_edges']]
     r2_a1      = _r2([r['pred_lp'] for r in a1_rows], [r['true_lp'] for r in a1_rows])
     fmt        = lambda v: ' n/a' if v is None else f"{v:.3f}"
+    fmtpct     = lambda v: '   n/a' if v is None else f"{v:5.1f}%"
     return (f"{label:<14} {n:>4} "
             f"{A1:>4} {A2:>4} {B1:>4} {B2:>4} "
-            f"{crit_acc:>8.1f}% "
+            f"{fmtpct(bal_acc):>8} "
             f"{fmt(r2_all):>8} {fmt(r2_a1):>8}")
 
 
@@ -313,10 +322,10 @@ def report_table(results, title=""):
         print(f"\n{title}")
     print()
     # Header — two rows to keep it readable
-    print(f"{'':14} {'':4}  {'--critical path--':^19}  {'':9}  {'-- R² --':^17}")
+    print(f"{'':14} {'':4}  {'--critical path--':^19}  {'':8}  {'-- R² --':^17}")
     print(f"{'Graph Family':<14} {'N':>4}  "
           f"{'A1':>4} {'A2':>4} {'B1':>4} {'B2':>4}  "
-          f"{'Crit.Acc':>9}  "
+          f"{'Bal.Acc':>8}  "
           f"{'all':>8} {'A1only':>8}")
     sep = '-' * 72
     print(sep)
@@ -327,7 +336,7 @@ def report_table(results, title=""):
     print()
     print("  A = true LP has pred edge | B = true LP has no pred edge")
     print("  1 = pred LP has pred edge | 2 = pred LP has no pred edge")
-    print("  Crit.Acc = (A1+B2)/N  |  R²(A1) = R² restricted to true positives")
+    print("  Bal.Acc = 50*(TPR+TNR)  |  R²(A1) = R² restricted to true positives")
 
 
 # ── CLI entry point ───────────────────────────────────────────────────────────
