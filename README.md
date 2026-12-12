@@ -27,7 +27,7 @@ python3 scripts/ablation.py --model=router ${GRAPHS}/* # Very slow
 
 ### Table 5 -- Comparison of graph layers:
 ```
-python3 scripts/layer_experiment --model=router ${GRAPHS}/* # very slow
+python3 scripts/layer_experiment.py --model=router ${GRAPHS}/* # very slow
 ```
 
 ### Table 6 -- test accuracy by distribution:
