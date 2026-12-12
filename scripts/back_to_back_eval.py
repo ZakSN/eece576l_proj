@@ -140,16 +140,18 @@ def _lp_result(T, wl):
     pred_lp        = sum(G_pred[u][v]['weight'] for u, v in edges)
     has_pred_edges = any((u, v) in pred_edge_pairs for u, v in edges)
 
-    G_true  = build_nx(T.edge_weights.tolist())
-    path_t  = nx.dag_longest_path(G_true, weight='weight')
-    true_lp = sum(G_true[u][v]['weight']
-                  for u, v in zip(path_t[:-1], path_t[1:]))
+    G_true   = build_nx(T.edge_weights.tolist())
+    path_t   = nx.dag_longest_path(G_true, weight='weight')
+    edges_t  = list(zip(path_t[:-1], path_t[1:]))
+    true_lp  = sum(G_true[u][v]['weight'] for u, v in edges_t)
+    true_has = any((u, v) in pred_edge_pairs for u, v in edges_t)
 
     return {
-        'family':                 family_of(T.graph),
-        'true_lp':                true_lp,
-        'pred_lp':                pred_lp,
-        'pred_lp_has_pred_edges': has_pred_edges,
+        'family':                  family_of(T.graph),
+        'true_lp':                 true_lp,
+        'pred_lp':                 pred_lp,
+        'pred_lp_has_pred_edges':  has_pred_edges,
+        'true_lp_has_pred_edges':  true_has,
     }
 
 
@@ -274,14 +276,35 @@ def _r2(pred, true):
     return float(np.corrcoef(pred, true)[0, 1] ** 2)
 
 
+def _quadrants(rows):
+    """Return (A1, A2, B1, B2) counts for a list of result dicts.
+
+    A = true LP passes through a predicted edge
+    B = true LP does not pass through a predicted edge
+    1 = pred LP passes through a predicted edge
+    2 = pred LP does not pass through a predicted edge
+
+    Model is correct on A1 (true positive) and B2 (true negative).
+    """
+    A1 = sum(1 for r in rows if     r['true_lp_has_pred_edges'] and     r['pred_lp_has_pred_edges'])
+    A2 = sum(1 for r in rows if     r['true_lp_has_pred_edges'] and not r['pred_lp_has_pred_edges'])
+    B1 = sum(1 for r in rows if not r['true_lp_has_pred_edges'] and     r['pred_lp_has_pred_edges'])
+    B2 = sum(1 for r in rows if not r['true_lp_has_pred_edges'] and not r['pred_lp_has_pred_edges'])
+    return A1, A2, B1, B2
+
+
 def _table_row(label, rows):
-    n   = len(rows)
-    r2a = _r2([r['pred_lp'] for r in rows], [r['true_lp'] for r in rows])
-    wp  = [r for r in rows if r['pred_lp_has_pred_edges']]
-    pct = 100.0 * len(wp) / n if n else 0.0
-    r2p = _r2([r['pred_lp'] for r in wp], [r['true_lp'] for r in wp])
-    fmt = lambda v: 'n/a' if v is None else f"{v:.4f}"
-    return f"{label:<14} {n:>5} {fmt(r2a):>10} {pct:>11.1f}% {fmt(r2p):>10}"
+    n          = len(rows)
+    r2_all     = _r2([r['pred_lp'] for r in rows], [r['true_lp'] for r in rows])
+    A1, A2, B1, B2 = _quadrants(rows)
+    crit_acc   = 100.0 * (A1 + B2) / n if n else 0.0
+    a1_rows    = [r for r in rows if r['true_lp_has_pred_edges'] and r['pred_lp_has_pred_edges']]
+    r2_a1      = _r2([r['pred_lp'] for r in a1_rows], [r['true_lp'] for r in a1_rows])
+    fmt        = lambda v: ' n/a' if v is None else f"{v:.3f}"
+    return (f"{label:<14} {n:>4} "
+            f"{A1:>4} {A2:>4} {B1:>4} {B2:>4} "
+            f"{crit_acc:>8.1f}% "
+            f"{fmt(r2_all):>8} {fmt(r2_a1):>8}")
 
 
 def report_table(results, title=""):
@@ -289,13 +312,22 @@ def report_table(results, title=""):
     if title:
         print(f"\n{title}")
     print()
-    print(f"{'Graph Family':<14} {'N':>5} {'R² all':>10} "
-          f"{'%LP w pred':>12} {'R² LP w pred':>14}")
-    print('-' * 60)
+    # Header — two rows to keep it readable
+    print(f"{'':14} {'':4}  {'--critical path--':^19}  {'':9}  {'-- R² --':^17}")
+    print(f"{'Graph Family':<14} {'N':>4}  "
+          f"{'A1':>4} {'A2':>4} {'B1':>4} {'B2':>4}  "
+          f"{'Crit.Acc':>9}  "
+          f"{'all':>8} {'A1only':>8}")
+    sep = '-' * 72
+    print(sep)
     for fam in families:
         print(_table_row(fam, [r for r in results if r['family'] == fam]))
-    print('-' * 60)
+    print(sep)
     print(_table_row('ALL', results))
+    print()
+    print("  A = true LP has pred edge | B = true LP has no pred edge")
+    print("  1 = pred LP has pred edge | 2 = pred LP has no pred edge")
+    print("  Crit.Acc = (A1+B2)/N  |  R²(A1) = R² restricted to true positives")
 
 
 # ── CLI entry point ───────────────────────────────────────────────────────────
